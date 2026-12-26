@@ -19,7 +19,13 @@ test("documentation analytics is consent-gated and shared across every VitePress
   assert.match(component, /page_path: window\.location\.pathname/);
   assert.match(component, /watch\(\(\) => route\.path/);
   assert.doesNotMatch(component, /searchTerm|queryText|location\.search/);
-  assert.match(component, /clarity-mask/);
+  assert.match(component, /VPLocalSearchBox[^\n]*setAttribute\('data-clarity-mask', 'true'\)/);
+  assert.match(component, /observe\(document\.body, \{ childList: true \}\)/);
+  assert.ok(
+    component.indexOf("observe(document.body") < component.indexOf("if (choice === true) applyConsent(true)"),
+    "the search box must be watched before Clarity can load",
+  );
+  assert.doesNotMatch(component, /classList\.add\('clarity-mask'\)/, "Clarity ignores this class");
   assert.match(component, /A little insight\. Your choice\./);
   assert.match(component, /What we collect/);
   assert.match(component, /No Thanks/);
