@@ -17,7 +17,7 @@ test("consolidation uses one account-card radio selector with selected-card styl
 
 test("specific-date cash flows use a bounded date picker and removable entries", () => {
   assert.match(app, /data-date-entry type="date"/);
-  assert.match(app, /min=.*start-date.*max=.*effectiveEndDate/);
+  assert.doesNotMatch(app, /input\.m(?:in|ax)=|data-date-entry[^>]*\sm(?:in|ax)=/, "min/max would expose plan dates to Clarity");
   assert.match(app, /data-add-date/);
   assert.match(app, /data-remove-date/);
   assert.match(app, /Add one or more dates with the date picker/);
@@ -96,6 +96,13 @@ test("users can delete the browser-local draft without the form click handler re
   assert.match(app, /addEventListener\("click",clearSavedDraft\)/);
 });
 
+
+test("regions that show scenario data are masked from Clarity session replay", () => {
+  for (const id of ["scenario-form", "error", "results"]) {
+    assert.match(page, new RegExp('<[a-z]+ id="' + id + '"[^>]*\\sdata-clarity-mask="true"'), id + " must be masked");
+  }
+  assert.doesNotMatch(page + app, /data-clarity-unmask/);
+});
 
 test("Google analytics is loaded only after explicit consent and sends no scenario data", () => {
   assert.match(page, /id="privacy-banner"/);
