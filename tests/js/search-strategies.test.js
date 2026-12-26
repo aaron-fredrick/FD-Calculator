@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Account, FDOption, TransferFeeConfig } from "../../src/core/models.js";
+import { EventType } from "../../src/core/events.js";
 import { AbsoluteStrategy } from "../../src/strategies/absolute.js";
 import { AbsolutePlusStrategy } from "../../src/strategies/absolute-plus.js";
 import { GreedyStrategy } from "../../src/strategies/greedy.js";
@@ -186,7 +187,7 @@ test("scoped selection compares finance first and only replaces Greedy on a stra
       main: { id: "main", balance: value, bank_identity: "BANK_A" }
     },
     bookings: Array.from({ length: bookings }, () => ({})),
-    timeline: transfers ? { events: Array.from({ length: transfers * 2 }, () => ({ type: "transfer" })) } : {}
+    timeline: transfers ? { events: Array.from({ length: transfers * 2 }, () => ({ event_type: EventType.TRANSFER })) } : {}
   });
 
   const greedy = result({ value: 100, outstanding: 5, bookings: 2, transfers: 1 });
@@ -200,6 +201,8 @@ test("scoped selection compares finance first and only replaces Greedy on a stra
   assert.equal(compareScopedResults(equalBaseline, equalBaseline, context), 0);
   assert.equal(compareScopedResults(result({ value: 100, bookings: 1 }), equalBaseline, context), 1);
   assert.equal(compareScopedResults(result({ value: 100, bookings: 3, transfers: 1 }), equalBaseline, context), -1);
+  assert.equal(compareScopedResults(result({ value: 100, bookings: 2 }), equalBaseline, context), 1,
+    "fewer transfers must win an otherwise equal comparison");
   assert.equal(compareScopedResults({ valid: false }, equalBaseline, context), -1);
   assert.equal(compareScopedResults(equalBaseline, { valid: false }, context), 1);
 });

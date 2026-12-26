@@ -1,5 +1,5 @@
-import { Account, TransferFeeConfig } from "../core/models.js";
-import { normalizeInflowSchedule } from "../core/events.js";
+import { Account, INSTALLMENT, TransferFeeConfig } from "../core/models.js";
+import { EventType, normalizeInflowSchedule } from "../core/events.js";
 import { formatISODate, parseISODate, daysBetween } from "../core/dates.js";
 import { processOutflows, validateOutflowSchedule } from "../core/cashflows.js";
 import { GreedyStrategy } from "./greedy.js";
@@ -576,10 +576,16 @@ function scopedObjective(result, context) {
     calculateFinalSweepFees(result.accounts, context.consolidationId, context.feeConfig) - liabilities;
 }
 
-function resultOperationCount(result) {
+/**
+ * Operations a plan performs. Cash still idle on the closing date is only a
+ * ledger record, because no decision can be made that day, so it is excluded.
+ */
+function resultOperationCount(result, context) {
   const events = Object.values(result.timeline ?? {}).flat();
-  const transferEvents = events.filter(event => event.type === "transfer").length;
-  const carryForwardEvents = events.filter(event => event.type === "carry_forward").length;
+  const transferEvents = events.filter(event => event.event_type === EventType.TRANSFER).length;
+  const carryForwardEvents = events.filter(event =>
+    event.event_type === EventType.CARRY_FORWARD && formatISODate(event.on_date) !== context.end
+  ).length;
   // The runtime records both sides of each transfer as separate ledger events.
   const transfers = Math.floor(transferEvents / 2);
   return (result.bookings?.length ?? 0) + transfers + carryForwardEvents;
@@ -606,8 +612,8 @@ export function compareScopedResults(candidate, baseline, context) {
   if (candidateOutstanding < baselineOutstanding - EPS) return 1;
   if (candidateOutstanding > baselineOutstanding + EPS) return -1;
 
-  const candidateOperations = resultOperationCount(candidate);
-  const baselineOperations = resultOperationCount(baseline);
+  const candidateOperations = resultOperationCount(candidate, context);
+  const baselineOperations = resultOperationCount(baseline, context);
   return candidateOperations < baselineOperations ? 1 : candidateOperations > baselineOperations ? -1 : 0;
 }
 
@@ -1445,7 +1451,7 @@ export class SearchStrategyBase {
       expanded: 0, leaves: 0, boundPruned: 0, memoPruned: 0, localPruned: 0,
       bestValue: goalMode ? -Infinity : greedyObjective,
       baselineValue: goalMode ? -Infinity : greedyObjective,
-      bestOperationCount: goalMode ? Infinity : resultOperationCount(greedy),
+      bestOperationCount: goalMode ? Infinity : resultOperationCount(greedy, context),
       bestOutstanding: goalMode ? Infinity : sum((greedy.outstanding_outflows ?? []).map(item => Number(item.remaining || 0))),
       totalCapital: context.totalCapital,
       bestNode: null, alternatives: [], memo: new Map(), memoEvictions: 0
@@ -1563,7 +1569,7 @@ export class SearchStrategyBase {
             valid: Boolean(replay?.valid),
             comparison,
             objective: Number.isFinite(rejectedObjective) ? rejectedObjective : null,
-            operations: replay?.valid ? resultOperationCount(replay) : null,
+            operations: replay?.valid ? resultOperationCount(replay, context) : null,
             outstanding: replay?.valid
               ? sum((replay.outstanding_outflows ?? []).map(item => Number(item.remaining || 0))) : null,
             error: replay?.replay_error ?? replay?.error ?? replay?.invalid_reason ?? null
@@ -1588,8 +1594,8 @@ export class SearchStrategyBase {
         rejected_replays: rejectedReplays,
         candidate_objective: Number.isFinite(candidateObjective) ? candidateObjective : null,
         greedy_objective: Number.isFinite(greedyObjective) ? greedyObjective : null,
-        candidate_operations: selectedReplay ? resultOperationCount(selectedReplay) : null,
-        greedy_operations: resultOperationCount(greedy),
+        candidate_operations: selectedReplay ? resultOperationCount(selectedReplay, context) : null,
+        greedy_operations: resultOperationCount(greedy, context),
         candidate_outstanding: selectedReplay
           ? sum((selectedReplay.outstanding_outflows ?? []).map(item => Number(item.remaining || 0))) : null,
         greedy_outstanding: sum((greedy.outstanding_outflows ?? []).map(item => Number(item.remaining || 0)))
