@@ -58,7 +58,7 @@ test("invalid hypothetical goal candidates are rejected without aborting the sea
 });
 
 
-test("goal search retains longer products that scoped dominance pruning would remove", () => {
+test("both search scopes retain longer products that a shorter higher-rate product cannot replace", () => {
   const shorter = new FDOption({
     label: "Shorter", period_str: "6m", annual_rate: 12,
     min_amount: 10000, bank_id: "BANK_A", bank_key: "a"
@@ -67,7 +67,7 @@ test("goal search retains longer products that scoped dominance pruning would re
     label: "Longer", period_str: "12m", annual_rate: 10,
     min_amount: 25000, bank_id: "BANK_A", bank_key: "a"
   });
-  assert.deepEqual(selectSearchOptions([shorter, longer], { mode: "scoped" }), [shorter]);
+  assert.deepEqual(selectSearchOptions([shorter, longer], { mode: "scoped" }), [shorter, longer]);
   assert.deepEqual(selectSearchOptions([shorter, longer], { mode: "goal" }), [shorter, longer]);
 });
 
