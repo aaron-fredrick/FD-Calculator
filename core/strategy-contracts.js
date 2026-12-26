@@ -48,7 +48,8 @@ function requireISODate(value, name) {
 }
 
 export function createPlanningView({
-  revision, date, end_date, accounts, pending_outflows = [], scheduled_dates = []
+  revision, date, end_date, accounts, pending_outflows = [], scheduled_dates = [],
+  scheduled_credits = []
 }) {
   requireRevision(revision);
   date = requireISODate(date, "Planning view date");
@@ -84,11 +85,20 @@ export function createPlanningView({
   });
   if (!Array.isArray(scheduled_dates)) throw new TypeError("Planning view scheduled_dates must be an array.");
   const dates = scheduled_dates.map(value => requireISODate(value, "Scheduled event date"));
+  if (!Array.isArray(scheduled_credits)) throw new TypeError("Planning view scheduled_credits must be an array.");
+  const creditViews = scheduled_credits.map(item => {
+    const account_id = String(item.account_id ?? "");
+    const amount = Number(item.amount);
+    if (!ids.has(account_id)) throw new RangeError("Scheduled credit targets unknown account " + account_id + ".");
+    if (!Number.isFinite(amount) || amount < 0) throw new RangeError("Scheduled credit amount must be finite and non-negative.");
+    return { date: requireISODate(item.date, "Scheduled credit date"), account_id, amount };
+  }).sort((a, b) => a.date.localeCompare(b.date));
   return freezeValue({
     revision, date, end_date,
     accounts: accountViews,
     pending_outflows: pendingViews,
-    scheduled_dates: [...new Set(dates)].sort()
+    scheduled_dates: [...new Set(dates)].sort(),
+    scheduled_credits: creditViews
   });
 }
 
@@ -187,10 +197,10 @@ export class SimulationState {
     return [...this.#accounts.values()].map(account => ({ ...account }));
   }
 
-  planningView({ date, end_date, pending_outflows = [], scheduled_dates = [] }) {
+  planningView({ date, end_date, pending_outflows = [], scheduled_dates = [], scheduled_credits = [] }) {
     return createPlanningView({
       revision: this.#revision, date, end_date,
-      accounts: [...this.#accounts.values()], pending_outflows, scheduled_dates
+      accounts: [...this.#accounts.values()], pending_outflows, scheduled_dates, scheduled_credits
     });
   }
 
