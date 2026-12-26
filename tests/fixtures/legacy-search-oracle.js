@@ -217,11 +217,13 @@ function terminalValue(state, context) {
   return (balances.get(targetId) || 0) + state.paid - liabilities;
 }
 
-function makeUpperBound(state, context, exponential = false) {
+// Corrected from the pre-refactor source: its linear growth and its deduction of
+// still-payable obligations both discarded better plans.
+function makeUpperBound(state, context) {
   const rate = context.maxRate;
   const grow = (amount, fromDate) => {
     const years = Math.max(0, daysBetween(fromDate, context.endDate)) / 365;
-    return amount * (exponential ? Math.exp(rate * years) : 1 + rate * years);
+    return amount * Math.exp(rate * years);
   };
   let total = sum(state.balances.map(([, amount]) => grow(amount, state.date)));
   for (const [date, entries] of state.flows) {
@@ -230,11 +232,11 @@ function makeUpperBound(state, context, exponential = false) {
   for (const [date, amounts] of Object.entries(context.inflows)) {
     if (date > state.date && date <= context.end) total += grow(sum(Object.values(amounts)), date);
   }
-  return total + state.paid - sum(state.obligations.map(item => Number(item[2])));
+  return total + state.paid;
 }
 
 function makePriority(state, context) {
-  const upper = makeUpperBound(state, context, true);
+  const upper = makeUpperBound(state, context);
   let estimate = state.paid - sum(state.obligations.map(item => Number(item[2])));
   const buckets = new Map();
   const add = (accountId, date, amount) => {
@@ -306,7 +308,7 @@ function expandState(rawState, context, settings, mode, counters) {
     const value = terminalValue(state, context);
     return { terminal: true, value, state, children: [] };
   }
-  const bound = makeUpperBound(state, context, mode === "gaml");
+  const bound = makeUpperBound(state, context);
   if (bound <= counters.bestValue + EPS) {
     counters.boundPruned++;
     return { terminal: false, children: [] };
@@ -456,7 +458,7 @@ function runAbsolute(initial, context, settings, counters) {
 
 function runGaml(initial, context, settings, counters) {
   let bestNode = null, sequence = 0;
-  let beam = [{ state: initial, node: null, priority: makeUpperBound(initial, context, true), sequence: sequence++ }];
+  let beam = [{ state: initial, node: null, priority: makeUpperBound(initial, context), sequence: sequence++ }];
   let budgetStopped = false, beamPruned = 0, rootPeak = 0;
   while (beam.length) {
     const candidates = [], rootBest = new Map();

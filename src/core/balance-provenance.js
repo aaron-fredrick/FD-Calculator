@@ -142,7 +142,8 @@ export class BalanceProvenance {
     COMPONENTS.forEach((key, index) => {
       result[key] = index === COMPONENTS.length - 1
         ? cents(amount - allocated)
-        : cents(amount * base[key] / total);
+        // Capped so earlier components rounding up cannot leave the last one negative.
+        : Math.min(cents(amount * base[key] / total), cents(amount - allocated));
       allocated = cents(allocated + result[key]);
     });
     return result;

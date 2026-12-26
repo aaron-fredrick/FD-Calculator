@@ -13,7 +13,7 @@ The original finding was that a malicious imported account ID could break out of
 - The standalone report escapes dynamic table/ledger/instruction text and protects embedded JSON from closing the script element.
 - The worker is an application-owned worker. Its protocol validates message type, positive safe-integer request ID and object payload; `event.origin` is not treated as worker authentication.
 - The browser app uses a local static catalogue and has no FD Cal application backend for scenario processing.
-- Optional analytics is integrated through a consent-gated Google Tag Manager container and Microsoft Clarity. The scripts are loaded only after analytics consent; advertising-related consent signals remain denied. See the [Privacy Policy](../../src/web/privacy.html) for the currently disclosed providers, event categories and limitations. Do not describe the application as having no analytics integration.
+- Optional analytics is integrated through a consent-gated Google Tag Manager container and Microsoft Clarity. The scripts are loaded only after analytics consent; advertising-related consent signals remain denied. See the [Privacy Policy](https://github.com/aaron-fredrick/FD-Calculator/blob/dev/src/web/privacy.html) for the currently disclosed providers, event categories and limitations. Do not describe the application as having no analytics integration.
 
 ## PRIV-01 — Local scenario draft deletion and retention
 
