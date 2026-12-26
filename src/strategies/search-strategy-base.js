@@ -633,18 +633,54 @@ function terminalValue(state, context) {
   return (balances.get(targetId) || 0) + state.paid - liabilities;
 }
 
-function makeUpperBound(state, context, exponential = false) {
-  const key = JSON.stringify([stateKey(state), Boolean(exponential)]);
-  return cachedValue(context.upperBoundCache, key,
-    () => calculateUpperBound(state, context, exponential),
+function makeUpperBound(state, context) {
+  return cachedValue(context.upperBoundCache, stateKey(state),
+    () => calculateUpperBound(state, context),
     context.cacheStats.upperBound);
 }
 
-function calculateUpperBound(state, context, exponential = false) {
+/**
+ * Fastest continuous growth rate any FD can achieve. Cumulative and periodic
+ * products cannot beat their annual rate. Installment products can: they return
+ * principal early while interest stays based on the full principal, so their
+ * rate is solved from the actual cash flows for every distinct start date in
+ * the horizon (the calendar repeats after four years).
+ */
+export function maximumGrowthRate(options, startDate, endDate, compound = false, actualLeapYear = true) {
+  let maximum = Math.max(0, ...options.map(option => option.annual_rate)) / 100;
+  const startDays = Math.min(1461, daysBetween(startDate, endDate));
+  for (const option of options) {
+    if (option.payout_type !== INSTALLMENT) continue;
+    for (let offset = 0; offset < startDays; offset++) {
+      const date = new Date(startDate.getTime() + offset * 86_400_000);
+      if (!option.fitsBefore(date, endDate)) break;
+      const flows = option.generateCashFlows(1, date, compound, actualLeapYear)
+        .map(flow => ({ amount: flow.amount, years: daysBetween(date, flow.date) / 365 }));
+      const presentValue = rate => sum(flows.map(flow => flow.amount * Math.exp(-rate * flow.years)));
+      if (presentValue(maximum) <= 1) continue;
+      let low = maximum, high = Math.max(1, maximum * 2);
+      while (presentValue(high) > 1) high *= 2;
+      while (high - low > 1e-9) {
+        const middle = (low + high) / 2;
+        if (presentValue(middle) > 1) low = middle;
+        else high = middle;
+      }
+      maximum = high;
+    }
+  }
+  return maximum;
+}
+
+/**
+ * Optimistic terminal value: every rupee grows continuously at the fastest
+ * available rate, which covers any sequence of reinvestments. Outstanding
+ * obligations are not deducted because later cash may still settle them.
+ */
+function calculateUpperBound(state, context) {
   const rate = context.maxRate;
   const grow = (amount, fromDate) => {
     const years = Math.max(0, daysBetween(fromDate, context.endDate)) / 365;
-    return amount * (exponential ? Math.exp(rate * years) : 1 + rate * years);
+    return amount * Math.exp(rate * years);
   };
   let total = sum(state.balances.map(([, amount]) => grow(amount, state.date)));
   for (const [date, entries] of state.flows) {
@@ -656,7 +692,7 @@ function calculateUpperBound(state, context, exponential = false) {
     if (inflow.date > context.end) break;
     total += grow(inflow.amount, inflow.date);
   }
-  return total + state.paid - sum(state.obligations.map(item => Number(item[2])));
+  return total + state.paid;
 }
 
 function makePriority(state, context) {
@@ -667,7 +703,7 @@ function makePriority(state, context) {
 }
 
 function calculatePriority(state, context) {
-  const upper = makeUpperBound(state, context, true);
+  const upper = makeUpperBound(state, context);
   let estimate = state.paid - sum(state.obligations.map(item => Number(item[2])));
   const buckets = new Map();
   const add = (accountId, date, amount) => {
@@ -827,8 +863,9 @@ function createContext({ options, start, end, simulation, inflow_schedule, accou
     optionsByAccount.set(id, fdOptionManager.getAccountOptions(account));
   }
   if ([...optionsByAccount.values()].some(list => list.length === 0)) throw new RangeError("Every account must have at least one compatible FD product.");
-  const fittingRates = effectiveOptions.filter(option => option.fitsBefore(startDate, endDate)).map(option => option.annual_rate);
-  const maxRate = fittingRates.length ? Math.max(0, ...fittingRates) / 100 : 0.11;
+  const fittingOptions = effectiveOptions.filter(option => option.fitsBefore(startDate, endDate));
+  const maxRate = fittingOptions.length
+    ? maximumGrowthRate(fittingOptions, startDate, endDate, strategy.compound, strategy.actual_leap_year) : 0.11;
   const totalCapital = sum(accounts.map(account => account.balance)) + sum(Object.values(inflows).flatMap(day => Object.values(day)));
   const inflowDates = Object.keys(inflows).sort(dateSort);
   const inflowDateTotals = inflowDates.map(date => ({
@@ -866,7 +903,7 @@ function expandState(rawState, context, settings, mode, counters, operationCount
     return { terminal: true, value, state, children: [] };
   }
   const goalMode = context.simulation?.mode === "goal";
-  const bound = makeUpperBound(state, context, mode === "gaml");
+  const bound = makeUpperBound(state, context);
   const stillSeekingBaselineTie = counters.bestValue <= counters.baselineValue + EPS;
   if (!goalMode && (stillSeekingBaselineTie
     ? bound < counters.bestValue - EPS
@@ -1209,7 +1246,7 @@ function runGaml(initial, context, settings, counters, evaluateGoal = null, init
   const goalMode = context.simulation?.mode === "goal";
   let beam = [{
     state: initial, node: makeNode(null, null, context.start),
-    priority: goalMode ? makeGoalPriority(initial, context) : makeUpperBound(initial, context, true),
+    priority: goalMode ? makeGoalPriority(initial, context) : makeUpperBound(initial, context),
     sequence: sequence++
   }];
   let budgetStopped = false, budgetStopReason = null, beamPruned = 0, beamDuplicatePruned = 0, rootPeak = 0;
@@ -1562,6 +1599,11 @@ export class SearchStrategyBase {
           replay = { valid: false, replay_error: String(error?.message ?? error) };
         }
         replayedCandidates++;
+        // A best path the runtime cannot execute leaves the optimum unestablished.
+        if (candidate.source === "search" && !replay?.valid) {
+          diagnostics.optimality_proven = false;
+          resultMetadata.optimality_proven = false;
+        }
         const comparison = compareScopedResults(replay, greedy, context);
         if (comparison <= 0) {
           const rejectedObjective = scopedObjective(replay, context);
@@ -1599,11 +1641,6 @@ export class SearchStrategyBase {
         candidate_outstanding: selectedReplay
           ? sum((selectedReplay.outstanding_outflows ?? []).map(item => Number(item.remaining || 0))) : null,
         greedy_outstanding: sum((greedy.outstanding_outflows ?? []).map(item => Number(item.remaining || 0)))
-        // A best path the runtime cannot execute leaves the optimum unestablished.
-        if (candidate.source === "search" && !replay?.valid) {
-          diagnostics.optimality_proven = false;
-          resultMetadata.optimality_proven = false;
-        }
       };
     }
 

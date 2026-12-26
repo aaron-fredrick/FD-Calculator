@@ -13,6 +13,8 @@ Absolute R is the exhaustive branch-and-bound portfolio optimiser for the **scop
 3. Expand each search state into feasible local booking, consolidation and carry decisions.
 4. Advance candidates to the next relevant event date, including FD cash flows/maturities, inflows and outflows.
 5. Apply scoped dominance, memoisation and admissible terminal-value bounds.
+   - Dominance only compares products with the same tenor and payout timing. A shorter FD never replaces a longer one, because its matured cash may have no product to return to before the end date.
+   - The bound grows all cash continuously at the fastest rate any eligible product can achieve, including installment products that return principal early. It does not deduct obligations that later cash may still settle.
 6. Continue until the feasible search space is exhausted, then emit the best decision path for authoritative runtime execution.
 
 Unlike Absolute R+, Absolute R does not retain a fixed-width beam or truncate local booking combinations.
@@ -33,7 +35,7 @@ The simulation runtime remains authoritative for actual event processing, balanc
 
 ## Optimality and limitations
 
-Absolute R can report `optimality_proven: true` when its scoped branch-and-bound search completes and all applied bounds and dominance rules remain valid. This is a proof relative to the supplied FD catalogue, account capabilities, cash-flow schedules, fees, tax and interest assumptions—not a guarantee about future bank rates or real-world outcomes outside the model.
+Absolute R can report `optimality_proven: true` when its scoped branch-and-bound search completes and all applied bounds and dominance rules remain valid. It is not reported when the best path found cannot be replayed by the runtime. This is a proof relative to the supplied FD catalogue, account capabilities, cash-flow schedules, fees, tax and interest assumptions—not a guarantee about future bank rates or real-world outcomes outside the model.
 
 ## Search limits
 
