@@ -100,7 +100,7 @@ Carry is not an FD investment and earns no modelled FD interest while the balanc
 
 Before booking, Greedy projects each account's known cash movements up to the FD's maturity date: scheduled inflows, payouts from FDs already booked, and outflows. It holds back only the shortfall that known income does not cover in time. Income arriving after a strict outflow does not count towards it.
 
-Deferred and best-effort outflows never create a reserve themselves, but the projection allows for cash they may use before a later strict outflow.
+Deferred and best-effort outflows never create a reserve themselves. The projection settles them in the runtime's order: an unpaid one waits behind later strict outflows, but one that can be paid may use cash a later strict outflow needs.
 
 ## FD option selection
 

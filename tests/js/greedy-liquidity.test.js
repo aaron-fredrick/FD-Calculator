@@ -91,11 +91,33 @@ for (const policy of ["defer", "best_effort"]) {
   });
 }
 
+for (const policy of ["defer", "best_effort"]) {
+  test("an unpaid " + policy + " outflow does not add to the reserve for a strict one income covers", () => {
+    const result = runGreedy({
+      accounts: [account("main", 50000)], options: [option("12m", "12m", 10)],
+      inflow_schedule: { "2027-04-01": { main: 20000 }, "2027-06-01": { main: 25000 } },
+      outflow_schedule: { "2027-03-05": [bill("main", 25000, policy)], "2027-04-01": [bill("main", 20000)] }
+    });
+    assert.equal(result.valid, true);
+    assert.equal(result.total_outflows_paid, 45000);
+    assert.equal(result.bookings[0]?.principal, 50000);
+  });
+}
+
+test("cash reserve allows for a best-effort outflow taking the cash held for a strict one", () => {
+  const movements = [
+    { date: "2027-02-01", credits: 0, strict: 0, flexible: [{ name: "bill", amount: 25, payment_policy: "best_effort" }] },
+    { date: "2027-03-01", credits: 0, strict: 20, flexible: [] }
+  ];
+  assert.equal(requiredCashReserve(movements), 45);
+});
+
 test("cash reserve follows settlement order and stops at the FD maturity date", () => {
   const movements = [
-    { date: "2027-02-01", credits: 100, strict: 150, flexible: 20 },
-    { date: "2027-03-01", credits: 0, strict: 30, flexible: 0 }
+    { date: "2027-02-01", credits: 100, strict: 150, flexible: [{ name: "bill", amount: 20, payment_policy: "defer" }] },
+    { date: "2027-03-01", credits: 0, strict: 30, flexible: [] }
   ];
+  // Holding only 80 would let the deferred outflow be paid first and leave the second strict one short.
   assert.equal(requiredCashReserve(movements), 100);
   assert.equal(requiredCashReserve(movements, "2027-03-01"), 50);
   assert.equal(requiredCashReserve([]), 0);

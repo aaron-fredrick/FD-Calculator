@@ -1,9 +1,11 @@
 import { Account } from "../core/models.js";
 import { formatISODate, parseISODate } from "../core/dates.js";
 import { createStrategyDecision, StrategyDecisionType } from "../core/strategy-contracts.js";
+import { processOutflows } from "../core/cashflows.js";
 import { FDOptionManager } from "../fd-options/index.js";
 
 const EPS = 0.001;
+const RESERVE_PASS_LIMIT = 100;
 
 const validateTenorTieBreaker = (value, name) => {
   if (!["shortest", "longest"].includes(value)) {
@@ -40,16 +42,21 @@ export function projectCashMovements({ date: today, pending_outflows, scheduled_
   const movementOn = (accountId, date) => {
     if (!byAccount.has(accountId)) byAccount.set(accountId, new Map());
     const byDate = byAccount.get(accountId);
-    if (!byDate.has(date)) byDate.set(date, { date, credits: 0, strict: 0, flexible: 0 });
+    if (!byDate.has(date)) byDate.set(date, { date, credits: 0, strict: 0, flexible: [] });
     return byDate.get(date);
   };
-  for (const item of pending_outflows) movementOn(item.account_id, today).flexible += item.remaining;
+  for (const { account_id, name, remaining, payment_policy } of pending_outflows) {
+    movementOn(account_id, today).flexible.push({ name, amount: remaining, payment_policy });
+  }
   for (const credit of scheduled_credits) movementOn(credit.account_id, credit.date).credits += credit.amount;
   for (const [date, entries] of Object.entries(outflows)) {
     if (date <= today) continue;
     for (const entry of entries) {
-      const policy = String(entry.payment_policy || "strict") === "strict" ? "strict" : "flexible";
-      movementOn(String(entry.account_id), date)[policy] += Number(entry.amount);
+      const movement = movementOn(String(entry.account_id), date);
+      const payment_policy = String(entry.payment_policy || "strict").toLowerCase();
+      const amount = Number(entry.amount);
+      if (payment_policy === "strict") movement.strict += amount;
+      else movement.flexible.push({ name: entry.name, amount, payment_policy });
     }
   }
   return new Map([...byAccount].map(([accountId, byDate]) =>
@@ -57,20 +64,46 @@ export function projectCashMovements({ date: today, pending_outflows, scheduled_
 }
 
 /**
- * Cash an account must hold today so every strict outflow before `until` can be
- * paid (all known outflows when omitted). Mirrors runtime settlement order:
- * credits, then strict, then flexible outflows. Flexible outflows create no
- * requirement themselves, but can consume cash that a later strict one needs.
+ * Amount missing at the first strict outflow before `until` (any date when
+ * omitted) that `cash` cannot cover, or 0 when all can be paid. Follows the
+ * runtime's settlement order: credits, strict outflows, then flexible ones.
+ * Unpaid flexible outflows are retried on later dates, after strict ones.
+ */
+function strictShortfall(cash, movements, until) {
+  let balances = [["cash", cash]], pending = [];
+  for (const { date, credits, strict, flexible } of movements) {
+    if (until && date >= until) break;
+    const available = balances[0][1] + credits - strict;
+    if (strict > 0 && available < -EPS) return -available;
+    balances = [["cash", Math.max(0, available)]];
+    if (!flexible.length && !pending.length) continue;
+    ({ balances, pending } = processOutflows(date, balances, pending,
+      flexible.map(item => ({ ...item, account_id: "cash" }))));
+  }
+  return 0;
+}
+
+/**
+ * Smallest amount an account must hold today so every strict outflow before
+ * `until` can be paid. Each pass adds only what is still missing, because extra
+ * cash may first be used by a flexible outflow.
  */
 export function requiredCashReserve(movements = [], until = null) {
-  let projected = 0, lowest = 0;
-  for (const movement of movements) {
-    if (until && movement.date >= until) break;
-    projected += movement.credits - movement.strict;
-    if (movement.strict > 0) lowest = Math.min(lowest, projected);
-    projected -= movement.flexible;
+  let reserve = 0;
+  for (let pass = 0; pass < RESERVE_PASS_LIMIT; pass++) {
+    const shortfall = strictShortfall(reserve, movements, until);
+    if (shortfall <= EPS) return reserve;
+    reserve += shortfall;
   }
-  return Math.abs(lowest);
+  // Safe upper limit: hold enough to pay flexible outflows on time as well.
+  let projected = 0, lowest = 0;
+  for (const { date, credits, strict, flexible } of movements) {
+    if (until && date >= until) break;
+    projected += credits - strict;
+    if (strict > 0) lowest = Math.min(lowest, projected);
+    projected -= flexible.reduce((total, item) => total + item.amount, 0);
+  }
+  return -lowest;
 }
 
 function investmentPrincipalForOutflow(balance, option, movements, today) {
@@ -92,7 +125,7 @@ function planPreservesUpcomingStrictOutflows(plan, accounts, cashMovements, toda
   for (const [accountId, movements] of cashMovements) {
     const booking = bookings.find(item => item.account.id === accountId);
     const maturityDate = booking ? formatISODate(booking.option.maturityDate(today)) : null;
-    if ((projected.get(accountId) ?? 0) + EPS < requiredCashReserve(movements, maturityDate)) return false;
+    if (strictShortfall(projected.get(accountId) ?? 0, movements, maturityDate) > EPS) return false;
   }
   return true;
 }
