@@ -96,6 +96,12 @@ If no candidate plan is available, Greedy leaves the active balances in their ac
 
 Carry is not an FD investment and earns no modelled FD interest while the balance remains idle.
 
+## Cash reserved for strict outflows
+
+Before booking, Greedy projects each account's known cash movements up to the FD's maturity date: scheduled inflows, payouts from FDs already booked, and outflows. It holds back only the shortfall that known income does not cover in time. Income arriving after a strict outflow does not count towards it.
+
+Deferred and best-effort outflows never create a reserve themselves, but the projection allows for cash they may use before a later strict outflow.
+
 ## FD option selection
 
 Greedy uses two selection stages.

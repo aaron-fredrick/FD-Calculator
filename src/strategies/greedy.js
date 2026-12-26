@@ -1,5 +1,5 @@
 import { Account } from "../core/models.js";
-import { addPeriod, formatISODate, parseISODate } from "../core/dates.js";
+import { formatISODate, parseISODate } from "../core/dates.js";
 import { createStrategyDecision, StrategyDecisionType } from "../core/strategy-contracts.js";
 import { FDOptionManager } from "../fd-options/index.js";
 
@@ -31,35 +31,54 @@ export function selectBestOption(candidates, tenorTieBreaker = "shortest") {
   return rankOptions(candidates, tenorTieBreaker)[0] ?? null;
 }
 
-function upcomingStrictOutflows(outflows, today) {
-  const due = new Map();
-  const todayKey = formatISODate(today);
-  for (const [date, entries] of Object.entries(outflows || {}).sort(([a], [b]) => a.localeCompare(b))) {
-    if (date <= todayKey) continue;
-    for (const entry of entries || []) {
-      if (String(entry.payment_policy || "strict") !== "strict") continue;
-      const accountId = String(entry.account_id);
-      const items = due.get(accountId) ?? [];
-      const existing = items.find(item => item.date === date);
-      if (existing) existing.amount += Number(entry.amount);
-      else items.push({ date, amount: Number(entry.amount) });
-      due.set(accountId, items);
+/**
+ * Known cash movements after today, per account and in date order. Credits are
+ * scheduled inflows plus payouts of FDs already booked by the runtime.
+ */
+export function projectCashMovements({ date: today, pending_outflows, scheduled_credits }, outflows = {}) {
+  const byAccount = new Map();
+  const movementOn = (accountId, date) => {
+    if (!byAccount.has(accountId)) byAccount.set(accountId, new Map());
+    const byDate = byAccount.get(accountId);
+    if (!byDate.has(date)) byDate.set(date, { date, credits: 0, strict: 0, flexible: 0 });
+    return byDate.get(date);
+  };
+  for (const item of pending_outflows) movementOn(item.account_id, today).flexible += item.remaining;
+  for (const credit of scheduled_credits) movementOn(credit.account_id, credit.date).credits += credit.amount;
+  for (const [date, entries] of Object.entries(outflows)) {
+    if (date <= today) continue;
+    for (const entry of entries) {
+      const policy = String(entry.payment_policy || "strict") === "strict" ? "strict" : "flexible";
+      movementOn(String(entry.account_id), date)[policy] += Number(entry.amount);
     }
   }
-  return due;
+  return new Map([...byAccount].map(([accountId, byDate]) =>
+    [accountId, [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date))]));
 }
 
-function investmentPrincipalForOutflow(balance, option, obligations, today) {
-  if (!obligations?.length) return balance;
-  const maturityDate = formatISODate(addPeriod(today, option.period_str));
-  const reserved = obligations
-    .filter(obligation => obligation.date < maturityDate)
-    .reduce((total, obligation) => total + obligation.amount, 0);
-  const investable = balance - reserved;
+/**
+ * Cash an account must hold today so every strict outflow before `until` can be
+ * paid (all known outflows when omitted). Mirrors runtime settlement order:
+ * credits, then strict, then flexible outflows. Flexible outflows create no
+ * requirement themselves, but can consume cash that a later strict one needs.
+ */
+export function requiredCashReserve(movements = [], until = null) {
+  let projected = 0, lowest = 0;
+  for (const movement of movements) {
+    if (until && movement.date >= until) break;
+    projected += movement.credits - movement.strict;
+    if (movement.strict > 0) lowest = Math.min(lowest, projected);
+    projected -= movement.flexible;
+  }
+  return Math.abs(lowest);
+}
+
+function investmentPrincipalForOutflow(balance, option, movements, today) {
+  const investable = balance - requiredCashReserve(movements, formatISODate(option.maturityDate(today)));
   return investable + EPS >= option.min_amount ? investable : null;
 }
 
-function planPreservesUpcomingStrictOutflows(plan, accounts, obligations, today) {
+function planPreservesUpcomingStrictOutflows(plan, accounts, cashMovements, today) {
   const projected = new Map(Object.values(accounts).map(account => [account.id, account.balance]));
   for (const transfer of plan.transfers || []) {
     projected.set(transfer.src.id, (projected.get(transfer.src.id) ?? 0) - transfer.amount);
@@ -70,15 +89,10 @@ function planPreservesUpcomingStrictOutflows(plan, accounts, obligations, today)
   for (const booking of bookings) {
     projected.set(booking.account.id, (projected.get(booking.account.id) ?? 0) - booking.principal);
   }
-  for (const [accountId, accountObligations] of obligations) {
+  for (const [accountId, movements] of cashMovements) {
     const booking = bookings.find(item => item.account.id === accountId);
-    const maturityDate = booking
-      ? formatISODate(addPeriod(today, booking.option.period_str))
-      : null;
-    const requiredCash = accountObligations
-      .filter(obligation => !maturityDate || obligation.date < maturityDate)
-      .reduce((total, obligation) => total + obligation.amount, 0);
-    if ((projected.get(accountId) ?? 0) + EPS < requiredCash) return false;
+    const maturityDate = booking ? formatISODate(booking.option.maturityDate(today)) : null;
+    if ((projected.get(accountId) ?? 0) + EPS < requiredCashReserve(movements, maturityDate)) return false;
   }
   return true;
 }
@@ -110,8 +124,7 @@ function compareGoalPlans(a, b) {
     Number(b.net_interest) - Number(a.net_interest);
 }
 
-export function pickDailyGreedyPlan(accounts, options, optionManager, today, end, feeConfig, consolidationId, compound, actualLeapYear, aitRate, tenorTieBreaker, planTenorTieBreaker, goalMode = false, outflows = {}) {
-  const upcomingOutflows = upcomingStrictOutflows(outflows, today);
+export function pickDailyGreedyPlan(accounts, options, optionManager, today, end, feeConfig, consolidationId, compound, actualLeapYear, aitRate, tenorTieBreaker, planTenorTieBreaker, goalMode = false, cashMovements = new Map()) {
   const active = Object.values(accounts).filter(account => account.balance > EPS);
   if (!active.length) return { type: "CARRY", carries: [] };
   const splitBookings = [], splitCarries = [];
@@ -125,7 +138,7 @@ export function pickDailyGreedyPlan(accounts, options, optionManager, today, end
     const safeEligible = rankOptions(eligible, tenorTieBreaker).map(option => ({
       option,
       principal: investmentPrincipalForOutflow(
-        account.balance, option, upcomingOutflows.get(account.id), today
+        account.balance, option, cashMovements.get(account.id), today
       )
     })).filter(item => item.principal !== null && item.principal > EPS);
     let selected = safeEligible[0] ?? null;
@@ -178,7 +191,7 @@ export function pickDailyGreedyPlan(accounts, options, optionManager, today, end
     const eligible = optionManager.getEligibleOptions({ account: target, amount: deployable, investmentDate: today, simulationEndDate: end });
     for (const option of rankOptions(eligible, tenorTieBreaker)) {
       const principal = investmentPrincipalForOutflow(
-        deployable, option, upcomingOutflows.get(target.id), today
+        deployable, option, cashMovements.get(target.id), today
       );
       if (principal === null || principal <= EPS) continue;
       const gross = option.totalInterestOn(principal, today, compound, actualLeapYear);
@@ -214,7 +227,7 @@ export function pickDailyGreedyPlan(accounts, options, optionManager, today, end
       if (credit) goalCandidates.push({ ...plan, credit });
     }
     const safeGoalCandidates = goalCandidates.filter(plan =>
-      planPreservesUpcomingStrictOutflows(plan, accounts, upcomingOutflows, today)
+      planPreservesUpcomingStrictOutflows(plan, accounts, cashMovements, today)
     );
     if (safeGoalCandidates.length) {
       safeGoalCandidates.sort(compareGoalPlans);
@@ -241,7 +254,7 @@ export function pickDailyGreedyPlan(accounts, options, optionManager, today, end
     compareGreedyPlans(a, b, planTenorTieBreaker) ||
     equivalentEfdCount(b) - equivalentEfdCount(a));
   return candidates.find(plan =>
-    planPreservesUpcomingStrictOutflows(plan, accounts, upcomingOutflows, today)
+    planPreservesUpcomingStrictOutflows(plan, accounts, cashMovements, today)
   ) ?? { type: "CARRY", carries: active };
 }
 
@@ -274,7 +287,7 @@ export class GreedyStrategy {
           context.fee_config, context.consolidation_account_id,
           this.compound, this.actual_leap_year, this.effective_ait_rate,
           this.tenor_tiebreaker, this.plan_tenor_tiebreaker,
-          context.simulation?.mode === "goal", context.outflows
+          context.simulation?.mode === "goal", projectCashMovements(view, context.outflows)
         );
         const carries = (plan.carries || []).map(account => account.id);
         if (plan.type === "SPLIT") {

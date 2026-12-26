@@ -7,6 +7,7 @@ import { BalanceProvenance } from "./balance-provenance.js";
 
 const EPS = 0.001;
 const round2 = value => Math.round((value + Number.EPSILON) * 100) / 100;
+const CREDIT_EVENT_TYPES = new Set([EventType.INFLOW, EventType.CASH_FLOW, EventType.MATURITY]);
 const POLICY_ORDER = { strict: 0, defer: 1, best_effort: 2 };
 const dateKey = date => Number(formatISODate(date).replaceAll("-", ""));
 const keyDate = key => String(key).replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
@@ -151,7 +152,7 @@ export class SimulationRuntime {
     const events = this.timeline[key] ?? [];
 
     for (const event of events) {
-      if (![EventType.INFLOW, EventType.CASH_FLOW, EventType.MATURITY].includes(event.event_type)) continue;
+      if (!CREDIT_EVENT_TYPES.has(event.event_type)) continue;
       const account = this.accounts.get(event.account_id) ?? this.accounts.get(this.context.inflow_account_id);
       if (!account) throw new RangeError("Event references an unknown account.");
       const nextBalance = (balances.get(account.id) ?? 0) + event.amount;
@@ -272,10 +273,14 @@ export class SimulationRuntime {
     const futureDates = Object.keys(this.timeline).map(Number)
       .filter(key => !this.processed.has(key) && keyDate(key) > formatISODate(this.currentDate))
       .map(keyDate);
+    const futureCredits = futureDates.flatMap(date => this.timeline[dateKey(date)]
+      .filter(event => CREDIT_EVENT_TYPES.has(event.event_type))
+      .map(event => ({ date, account_id: event.account_id, amount: event.amount })));
     return this.state.planningView({
       date: formatISODate(this.currentDate), end_date: this.context.end_iso,
       pending_outflows: this.pending.map(item => ({ ...item, due_date: formatISODate(item.due_date) })),
-      scheduled_dates: futureDates
+      scheduled_dates: futureDates,
+      scheduled_credits: futureCredits
     });
   }
 
