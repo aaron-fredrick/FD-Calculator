@@ -1599,6 +1599,11 @@ export class SearchStrategyBase {
         candidate_outstanding: selectedReplay
           ? sum((selectedReplay.outstanding_outflows ?? []).map(item => Number(item.remaining || 0))) : null,
         greedy_outstanding: sum((greedy.outstanding_outflows ?? []).map(item => Number(item.remaining || 0)))
+        // A best path the runtime cannot execute leaves the optimum unestablished.
+        if (candidate.source === "search" && !replay?.valid) {
+          diagnostics.optimality_proven = false;
+          resultMetadata.optimality_proven = false;
+        }
       };
     }
 
