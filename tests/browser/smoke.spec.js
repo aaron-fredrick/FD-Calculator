@@ -239,3 +239,57 @@ test("a default scenario runs and produces an independently openable HTML report
   await expect(reportPage.locator("body")).toBeVisible();
   expect(pageErrors).toEqual([]);
 });
+
+test("scenario data is only rendered where Clarity session replay masks it", async ({ page }) => {
+  // Every place, outside a masked region, where the page exposes one of the values.
+  const exposed = values => page.evaluate(needles => {
+    const found = [];
+    for (const element of document.querySelectorAll("body *")) {
+      const ownText = [...element.childNodes].filter(node => node.nodeType === Node.TEXT_NODE)
+        .map(node => node.data).join(" ");
+      const masked = element.closest("[data-clarity-mask]") !== null;
+      for (const needle of needles) {
+        if (!masked && (ownText.includes(needle) || element.outerHTML.split(">")[0].includes(needle))) {
+          found.push(needle + " in unmasked <" + element.tagName.toLowerCase() + " id=" + element.id + ">");
+        }
+        // Clarity records these attributes unchanged even inside a masked region.
+        for (const name of ["min", "max", "class", "id", "name", "style"]) {
+          if (element.getAttribute(name)?.includes(needle)) found.push(needle + " in " + name);
+        }
+      }
+    }
+    return found;
+  }, values);
+
+  await page.goto("/web/");
+  await expect(page.locator("#accounts-list .account")).toHaveCount(1);
+  const start = await page.locator("#start-date").inputValue();
+  const end = await page.locator("#end-date").inputValue();
+  await page.locator("#accounts-list [data-label]").fill("Zebra savings");
+  await page.locator("#accounts-list [data-balance]").fill("1234567");
+  await page.locator("#add-outflow").click();
+  await page.locator("#outflows-list [data-name]").fill("Quokka rent");
+  await page.locator("#outflows-list [data-amount]").fill("1000");
+  const values = ["Zebra", "Quokka", "1234567", "1,234,567", "2001-01-01", start, end];
+
+  // This error quotes the name the user typed.
+  await page.locator("#outflows-list [data-start]").fill("2001-01-01");
+  await page.locator("#run").click();
+  await expect(page.locator("#error")).toContainText("Quokka");
+  expect(await exposed(values)).toEqual([]);
+  await page.locator("#outflows-list [data-type]").selectOption("scheduled");
+
+  // The picker has no min/max, so adding a date must enforce the period itself.
+  await page.locator("#outflows-list [data-date-entry]").fill("2001-01-01");
+  await page.locator("#outflows-list [data-add-date]").click();
+  await expect(page.locator("#error")).toContainText("within the simulation period");
+  await page.locator("#outflows-list [data-date-entry]").fill(end);
+  await page.locator("#outflows-list [data-add-date]").click();
+  await expect(page.locator("#outflows-list .date-chip")).toHaveCount(1);
+
+  await page.locator("#strategy-choice").selectOption("greedy");
+  await page.locator("#run").click();
+  await expect(page.locator("#results")).toBeVisible({ timeout: 25_000 });
+  await expect(page.locator("#metrics")).toContainText("1,234,567");
+  expect(await exposed(values)).toEqual([]);
+});
