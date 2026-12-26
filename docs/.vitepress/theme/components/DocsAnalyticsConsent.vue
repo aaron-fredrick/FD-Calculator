@@ -14,6 +14,7 @@ const error = ref('')
 let gtmLoaded = false
 let clarityLoaded = false
 let active = false
+let searchBoxObserver: MutationObserver | undefined
 
 const choiceLabel = computed(() => savedChoice.value === true ? 'Analytics enabled' : savedChoice.value === false ? 'Analytics rejected' : 'No analytics choice saved')
 
@@ -103,11 +104,9 @@ function save(allow: boolean) {
   error.value = ''
 }
 
-function maskSearchInput(event: FocusEvent) {
-  const target = event.target
-  if (target instanceof HTMLInputElement && target.closest('.VPNavBarSearch, .VPLocalSearchBox')) {
-    target.classList.add('clarity-mask')
-  }
+// Clarity always masks the search field, but not the "No results for ..." text that repeats it.
+function maskSearchBox() {
+  document.querySelector('.VPLocalSearchBox:not([data-clarity-mask])')?.setAttribute('data-clarity-mask', 'true')
 }
 
 function syncFromStorage(event: StorageEvent) {
@@ -126,9 +125,11 @@ function syncFromStorage(event: StorageEvent) {
 
 onMounted(() => {
   initialiseConsentQueue()
-  // Clarity's default input masking is reinforced for the local documentation search UI.
-  document.querySelectorAll('.VPNavBarSearch input, .VPLocalSearchBox input').forEach(input => input.classList.add('clarity-mask'))
-  document.addEventListener('focusin', maskSearchInput)
+  // VitePress adds the search box to <body> each time it opens. Start observing before
+  // Clarity can load, so the box is already marked when Clarity reads it.
+  maskSearchBox()
+  searchBoxObserver = new MutationObserver(maskSearchBox)
+  searchBoxObserver.observe(document.body, { childList: true })
   const choice = readChoice()
   savedChoice.value = choice
   analytics.value = choice === true
@@ -139,7 +140,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('storage', syncFromStorage)
-  document.removeEventListener('focusin', maskSearchInput)
+  searchBoxObserver?.disconnect()
 })
 
 watch(() => route.path, () => trackPageView())
