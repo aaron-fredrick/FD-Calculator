@@ -69,7 +69,7 @@ test("comma-containing source metadata remains in the correct bank and product f
     "commercial-bank.csv"
   );
   assert.match(commercial[0].notes, /Effective date not displayed/);
-  assert.match(commercial[0].notes, /https:\/\/www\.combank\.lk\/downloads/);
+  assert.match(commercial[0].notes, /https:\/\/www\.combank\.lk\/personal-banking\/term-deposits\/fixed-deposits/);
 
   const dfcc = parseCSV(
     readFileSync(join(dataRoot, "fd_options/banks/LK_DFCC_BANK.csv"), "utf8"),

@@ -30,7 +30,8 @@ test("bank index exposes source status and unrecorded review dates without inven
   }));
   const loaded=await loadConfigurationFromFile(configPath);
   assert.equal(loaded.bankDatasetRegistry.LK_COMMERCIAL_BANK_OF_CEYLON.research_status,"populated_direct");
-  assert.equal(loaded.bankDatasetRegistry.LK_COMMERCIAL_BANK_OF_CEYLON.dataset_reviewed_at,"");
+  assert.equal(loaded.bankDatasetRegistry.LK_COMMERCIAL_BANK_OF_CEYLON.dataset_reviewed_at,"2026-12-28");
+  assert.equal(loaded.bankDatasetRegistry.LK_HABIB_BANK.dataset_reviewed_at,"","A bank whose source could not be opened stays unreviewed.");
  }finally{await rm(dir,{recursive:true,force:true});}
 });
 
@@ -65,8 +66,28 @@ test("bank data loader preserves verified age-segment product boundaries",async(
  assert.equal(sdbMinorOptions.length,6);
  assert.ok(sdbMinorOptions.every(option=>option.max_age===18&&option.max_age_inclusive===false&&option.guardian_required===true&&option.min_amount===10000));
  const seylanSenior=sey.filter(option=>option.customer_segment==="senior");
- assert.equal(seylanSenior.length,3);
- assert.ok(seylanSenior.every(option=>option.min_age===60&&option.min_age_inclusive===false&&option.min_amount===100000));
+ assert.equal(seylanSenior.length,12);
+ assert.ok(seylanSenior.every(option=>option.min_age===60&&option.min_age_inclusive===false));
+ const seylanMinimum=(period,payout="")=>seylanSenior.find(option=>option.period_str===period&&option.payout_period_str===payout)?.min_amount;
+ assert.equal(seylanMinimum("60m"),100000);assert.equal(seylanMinimum("7m"),2000000);assert.equal(seylanMinimum("12m","1m"),25000);
+ assert.equal(seylanMinimum("12m"),undefined,"Senior terms without a published minimum stay out of the catalogue.");
+ assert.equal(sey.filter(option=>option.customer_segment==="minor").length,0,"Seylan Minor FD has no published minimum.");
+});
+
+test("special deposit products keep their own age, minimum and online conditions",async()=>{
+ const index=join(root,"data/fd_options/fd_options.csv");
+ const senior=async bank=>(await loadFDOptions(index,[bank])).filter(option=>option.customer_segment==="senior");
+ for(const [bank,age,inclusive,minimum] of [["LK_SAMPATH_BANK",55,false,100000],["LK_HDFC_BANK",60,false,25000],["LK_BANK_OF_CEYLON",60,false,10000],["LK_HATTON_NATIONAL_BANK",55,true,200000],["LK_STATE_MORTGAGE_AND_INVESTMENT_BANK",60,false,10000]]){
+  const options=await senior(bank);assert.ok(options.length>0,bank);
+  assert.ok(options.every(option=>option.min_age===age&&option.min_age_inclusive===inclusive&&option.min_amount===minimum),bank);
+ }
+ for(const bank of ["LK_DFCC_BANK","LK_PAN_ASIA_BANKING_CORPORATION","LK_UNION_BANK_OF_COLOMBO"])assert.equal((await senior(bank)).length,0,bank+" senior terms are incomplete.");
+ const commercial=await loadFDOptions(index,["LK_COMMERCIAL_BANK_OF_CEYLON"]);
+ const minimum=(period,online)=>commercial.find(option=>option.period_str===period&&option.is_efd===online&&option.payout_type==="cumulative").min_amount;
+ assert.deepEqual(["3m","4m","12m","24m","100d"].map(period=>minimum(period,false)),[25000,500000,10000,100000,500000]);
+ assert.ok(commercial.filter(option=>option.is_efd).every(option=>option.min_amount===25000));
+ const union=await loadFDOptions(index,["LK_UNION_BANK_OF_COLOMBO"]);
+ assert.ok(union.some(option=>option.is_efd)&&union.some(option=>!option.is_efd));
 });
 
 test("Greedy CLI executes from JSON config and writes a standalone report",async()=>{
