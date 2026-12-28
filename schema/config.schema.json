@@ -295,6 +295,25 @@
           "type": "boolean",
           "default": true,
           "description": "Legacy files may omit this; omission retains the historical default true."
+        },
+        "efd_only": {
+          "type": "boolean",
+          "default": false,
+          "description": "Use only eFD products for this account. Cannot be combined with supports_efd: false."
+        }
+      },
+      "not": {
+        "required": [
+          "supports_efd",
+          "efd_only"
+        ],
+        "properties": {
+          "supports_efd": {
+            "const": false
+          },
+          "efd_only": {
+            "const": true
+          }
         }
       }
     },

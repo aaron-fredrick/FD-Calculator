@@ -5,6 +5,7 @@ import { EventType } from "../../src/core/events.js";
 import { AbsoluteStrategy } from "../../src/strategies/absolute.js";
 import { AbsolutePlusStrategy } from "../../src/strategies/absolute-plus.js";
 import { GreedyStrategy } from "../../src/strategies/greedy.js";
+import { GSSStrategy } from "../../src/strategies/gss.js";
 import { SimulationEngine } from "../../src/core/simulation.js";
 import { compareScopedResults, searchStateKey } from "../../src/strategies/search-strategy-base.js";
 
@@ -266,4 +267,31 @@ test("Absolute+ preserves earlier budget-checkpoint incumbents as the decision c
   assert.equal(lowerBudget.search_diagnostics.budget_frontier_checkpoints, 1);
   assert.equal(higherBudget.search_diagnostics.budget_frontier_checkpoints, 2);
   assert.ok(higherBudget.final_value >= lowerBudget.final_value - 0.01);
+});
+
+test("every strategy books only eFDs for an eFD-only account, even when a standard FD pays more", () => {
+  const accounts = [
+    new Account({ id: "efd-only", bank_id: "BANK_A", bank_key: "bank_a", balance: 50000, efd_only: true }),
+    new Account({ id: "standard", bank_id: "BANK_A", bank_key: "bank_a", balance: 50000, supports_efd: false })
+  ];
+  const options = [
+    new FDOption({ label: "A standard", bank_id: "BANK_A", bank_key: "bank_a", period_str: "30d", annual_rate: 12, min_amount: 25000 }),
+    new FDOption({ label: "A eFD", bank_id: "BANK_A", bank_key: "bank_a", period_str: "30d", annual_rate: 9, min_amount: 25000, is_efd: true })
+  ];
+  for (const strategy of [
+    new GreedyStrategy({ ait_enabled: true }), new GSSStrategy({ ait_enabled: true }),
+    new AbsoluteStrategy({ ait_enabled: true }),
+    new AbsolutePlusStrategy({ beam_width: 16, max_local_branches: 16, ait_enabled: true })
+  ]) {
+    // A high transfer fee keeps each balance in its own account.
+    const result = run(strategy, {
+      options, start: "2026-01-01", end: "2026-02-01", inflow_schedule: {}, accounts,
+      inflow_account_id: "efd-only", fee_config: new TransferFeeConfig({ same_bank_fee: 5000 }),
+      consolidation_account_id: "efd-only", outflow_schedule: {}
+    });
+    const booked = id => result.bookings.filter(booking => booking.account_id === id).map(booking => booking.option.is_efd);
+    assert.ok(booked("efd-only").length && booked("efd-only").every(Boolean), strategy.constructor.name);
+    assert.ok(booked("standard").length && !booked("standard").some(Boolean), strategy.constructor.name);
+    assert.equal(result.accounts["efd-only"].efd_only, true);
+  }
 });

@@ -67,7 +67,7 @@ export function createPlanningView({
     return {
       id, bank_id: String(account.bank_id ?? ""), bank_key: String(account.bank_key ?? ""),
       label: String(account.label ?? ""), balance: account.balance,
-      supports_efd: Boolean(account.supports_efd)
+      supports_efd: Boolean(account.supports_efd), efd_only: Boolean(account.efd_only)
     };
   });
   if (!Array.isArray(pending_outflows)) throw new TypeError("Planning view pending_outflows must be an array.");
@@ -186,7 +186,7 @@ export class SimulationState {
       this.#accounts.set(id, {
         id, bank_id: String(account.bank_id ?? ""), bank_key: String(account.bank_key ?? ""),
         label: String(account.label ?? ""), balance: account.balance,
-        supports_efd: Boolean(account.supports_efd)
+        supports_efd: Boolean(account.supports_efd), efd_only: Boolean(account.efd_only)
       });
     }
   }

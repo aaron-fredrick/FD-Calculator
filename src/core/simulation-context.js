@@ -66,7 +66,7 @@ export function createSimulationContext(input = {}) {
     return deepFreeze(new Account({
       id, bank_id: account.bank_id, bank_key: account.bank_key,
       label: account.label, balance: account.balance,
-      supports_efd: account.supports_efd
+      supports_efd: account.supports_efd, efd_only: account.efd_only
     }));
   });
 

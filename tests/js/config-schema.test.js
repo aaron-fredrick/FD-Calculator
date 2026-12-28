@@ -120,3 +120,12 @@ test("rejects unsupported time-based mode and goal-mode configuration", () => {
   const goal = valid(); goal.simulation = { mode: "goal", goal: { metric: "consolidation_net_interest", target: 1 } };
   assert.throws(() => validateConfigurationShape(goal), /goal mode is under development/);
 });
+
+test("eFD-only account setting is strict and cannot contradict eFD support", () => {
+  const withAccount = extra => { const config = valid(); config.accounts.main = { bank_id: "BANK_A", balance: 1000, ...extra }; return config; };
+  assert.equal(validateConfigurationShape(withAccount({ efd_only: true })).accounts.main.efd_only, true);
+  assert.throws(() => validateConfigurationShape(withAccount({ efd_only: "yes" })), /accounts.main.efd_only: must be boolean/);
+  assert.throws(() => validateConfigurationShape(withAccount({ efd_only: true, supports_efd: false })), /requires supports_efd/);
+  const schema = JSON.parse(readFileSync(new URL("../../schema/config.schema.json", import.meta.url), "utf8"));
+  assert.equal(schema.$defs.account.properties.efd_only.type, "boolean");
+});

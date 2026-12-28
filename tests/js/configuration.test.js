@@ -137,3 +137,16 @@ test("age-based FD product filters retain general products and opt into only sel
   assert.equal(options[1].min_age_inclusive, false);
   assert.equal(options[2].guardian_required, true);
 });
+
+test("eFD-only accounts are validated and need an eFD at their bank", () => {
+  const standard = new FDOption({ label: "standard", period_str: "1m", annual_rate: 9, bank_id: "BANK_A" });
+  const efd = new FDOption({ label: "efd", period_str: "1m", annual_rate: 8, bank_id: "BANK_A", is_efd: true });
+  const context = options => ({ bankRegistry: { BANK_A: { name: "Bank A" } }, bankKeyById: { BANK_A: "bank_a" }, options });
+  const config = account => ({ investment: { start_date: start, end_date: end }, accounts: { main: { bank_id: "BANK_A", balance: 50000, ...account } } });
+  const [account] = validateConfiguration(config({ efd_only: true }), context([standard, efd])).accounts;
+  assert.equal(account.canUseOption(standard), false);
+  assert.equal(account.canUseOption(efd), true);
+  assert.equal(validateConfiguration(config({}), context([standard, efd])).accounts[0].efd_only, false);
+  assert.throws(() => validateConfiguration(config({ efd_only: true }), context([standard])), /Account main has no compatible FD products.*eFDs only/);
+  assert.throws(() => validateConfiguration(config({ efd_only: true, supports_efd: false }), context([standard, efd])), /efd_only/);
+});

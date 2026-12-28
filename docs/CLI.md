@@ -22,6 +22,18 @@ npm run cli -- --config ./config.json --strategy gss
 
 For compatibility, `absolute` remains an alias for `absolute-r`, and `absolute-plus` remains an alias for `absolute-r-plus`. The JSON strategy identifiers remain `absolute` and `gaml`; existing configuration files do not need to be renamed.
 
+## Standard FDs and eFDs
+
+Each account chooses which products it may use:
+
+| Products used | `supports_efd` | `efd_only` |
+|---|---|---|
+| Standard FDs only | `false` | `false` |
+| Standard and eFDs (default) | `true` | `false` |
+| eFDs only | `true` | `true` |
+
+Setting `efd_only` to `true` with `supports_efd` set to `false` is rejected. So is an eFDs-only account whose bank has no matching eFD.
+
 ## Absolute R+ settings
 
 `gaml_settings` is the canonical configuration object. The historical aliases `gaml` and `strategy_settings.gaml` remain accepted.
