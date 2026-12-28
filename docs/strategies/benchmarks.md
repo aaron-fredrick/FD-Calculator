@@ -22,23 +22,26 @@ The expanded dataset contains **324 strategy observations** across 108 scenario 
 | Account sweep | 1, 2 and 3 accounts, all at DFCC |
 | Bank sweep | 1, 2 and 3 banks across a fixed 3-account portfolio |
 | Cash inflows | 2-year monthly amount sweep (LKR 0–200,000, LKR 10,000 steps) and fixed LKR 100,000 paid monthly for 1–12 months |
-| Cash outflows | 2-year strict monthly amount sweep (LKR 0–200,000, LKR 10,000 steps) and fixed LKR 100,000 paid monthly for 1–12 months |
+| Cash outflows | LKR 1,500,000 starting capital; 2-year strict monthly amount sweep (LKR 0–60,000, LKR 3,000 steps) and fixed LKR 100,000 paid monthly for 1–12 months |
 | eFD eligibility | Standard-only vs eFD-eligible accounts |
 | AIT | Enabled at 10% |
 | Interest calculation | Simple interest; actual leap-year day basis |
 | Transfer fees | Bank-specific catalogue fees; applied to transfers and final sweep |
 
-The base portfolio is LKR 300,000 across three accounts and three banks. The horizon sweep runs from 0 to 60 months in 3-month steps. All four cash-flow sweeps use a fixed 24-month simulation horizon. Amount sweeps vary the recurring monthly amount while keeping monthly payments active for the full 24 months. Duration sweeps fix the monthly amount at LKR 100,000 and apply one payment per month for 1–12 consecutive months, beginning one month after the simulation start. Cash flows are applied to the first (DFCC) account. The capital/horizon matrix tests LKR 100,000, 300,000 and 1,000,000 at 6, 12 and 24 months. For the account-count sweep, all accounts use DFCC; for the bank-count sweep, the account count and total capital remain fixed.
+The base portfolio is LKR 300,000 across three accounts and three banks. The outflow sweeps use LKR 1,500,000, because with the base portfolio almost every withdrawal plan was unaffordable for every strategy. The horizon sweep runs from 0 to 60 months in 3-month steps. All four cash-flow sweeps use a fixed 24-month simulation horizon. Amount sweeps vary the recurring monthly amount while keeping monthly payments active for the full 24 months. Duration sweeps fix the monthly amount at LKR 100,000 and apply one payment per month for 1–12 consecutive months, beginning one month after the simulation start. Cash flows are applied to the first (DFCC) account. The capital/horizon matrix tests LKR 100,000, 300,000 and 1,000,000 at 6, 12 and 24 months. For the account-count sweep, all accounts use DFCC; for the bank-count sweep, the account count and total capital remain fixed.
 
 ## Bank product catalogues
 
-The benchmark used the product rows already stored in the repository. All three catalogues are marked `populated_direct`.
+The benchmark uses the product rows stored in the repository. This table is filled from the published benchmark data. All three catalogues come directly from the banks.
 
-| Bank | Product rows | Rate-data note |
-|---|---:|---|
-| DFCC Bank PLC | 70 | Bank-published schedule effective 1 October 2026 |
-| Commercial Bank of Ceylon PLC | 48 | Bank-published rate page; effective date not displayed in the source |
-| National Development Bank PLC | 35 | Bank-published schedule last updated 24 August 2026 |
+<table>
+  <thead><tr><th>Bank</th><th>Product rows</th><th>Latest rate date stated by the bank</th></tr></thead>
+  <tbody>
+    <tr v-for="bank in benchmarkResults.banks" :key="bank.id">
+      <td>{{ bank.name }}</td><td>{{ bank.options }}</td><td>{{ bank.source_effective_date ?? 'Not stated' }}</td>
+    </tr>
+  </tbody>
+</table>
 
 Sources: [DFCC rates](https://www.dfcc.lk/personal-banking/dfcc-leasing/rates-and-tariff?tab=fixed_deposits), [Commercial Bank rates](https://www.combank.lk/rates-tariff), [NDB deposit rates](https://www.ndbbank.com/rates/interest-rates-on-deposits).
 
@@ -64,13 +67,13 @@ Capital is varied while the base horizon and portfolio remain fixed.
 
 <BenchmarkChart :rows="benchmarkResults.results" category="account_count" x-label="Number of accounts" />
 
-The three strategy lines overlap because the measured returns are effectively identical across one, two and three accounts in this single-bank scenario. The near-flat result is meaningful: splitting the same capital across more accounts did not improve the available rate or net return in this catalogue snapshot.
+All accounts are at one bank here, so splitting the same capital across more accounts is not expected to improve the available rate. Small differences come from how each strategy moves and books the money.
 
 ### Number of banks
 
 <BenchmarkChart :rows="benchmarkResults.results" category="bank_count" x-label="Number of banks" />
 
-The Greedy and Absolute R+ lines overlap in this comparison. GSS remains close to its one-bank result and does not capture the same benefit from adding banks.
+The capital is split evenly across the accounts, so adding a bank also moves money to that bank. This raises interest only when the added bank's rates make up for the transfer fees and for money leaving a better-paying bank. More banks is not always better.
 
 ### Cash inflows
 
@@ -90,15 +93,15 @@ The Greedy and Absolute R+ lines overlap in this comparison. GSS remains close t
 
 Strict outflows use the same two sweeps as inflows. They are due from the designated account and are not covered by balances in other accounts.
 
-**Monthly amount** — fixed monthly frequency for the full 24-month simulation, varied from LKR 0 to 200,000 in LKR 10,000 steps.
+**Monthly amount** — fixed monthly frequency for the full 24-month simulation, varied from LKR 0 to 60,000 in LKR 3,000 steps.
 
-<BenchmarkChart :rows="benchmarkResults.results" category="outflow_monthly_amount_lkr" x-label="Monthly outflow (LKR)" :x-tick-step="20000" />
+<BenchmarkChart :rows="benchmarkResults.results" category="outflow_monthly_amount_lkr" x-label="Monthly outflow (LKR)" :x-tick-step="6000" />
 
 **Outflow duration** — fixed LKR 100,000 per month, paid monthly for 1–12 consecutive months within the 24-month simulation.
 
 <BenchmarkChart :rows="benchmarkResults.results" category="outflow_duration_months" x-label="Outflow duration (months)" :x-tick-step="2" />
 
-Outflow charts include validity and unpaid-obligation metrics. If a strategy stops before producing a result, paid and unpaid totals are left unmeasured; the scheduled total is shown separately. Invalid observations are not treated as competitive interest results.
+Outflow charts include validity and unpaid-obligation metrics. A line that ends early marks the largest withdrawal plan that strategy could pay. If a strategy stops before producing a result, paid and unpaid totals are left unmeasured; the scheduled total is shown separately. Invalid observations are not treated as competitive interest results.
 
 ## Capital and horizon interaction
 
@@ -116,22 +119,11 @@ For strict outflows, use validity and unpaid-obligation metrics alongside intere
 
 A separate controlled experiment varies Absolute R+'s beam width, local branch limit and expanded-state decision cap independently. Each sweep holds the other two settings and the financial scenario constant. Interactive charts and exact measurements are shown in the [Absolute R+ technical reference](./ABSOLUTE-PLUS#benchmark-and-sensitivity).
 
-## Scoped-mode compatibility check for dual-scope strategy work
-
-The dual-scope implementation was compared against the archived fixed-horizon baseline before changing the benchmark assumptions:
-
-- The current run on 5 November 2026 at 21:54 UTC produced the same **all non-timing fields** as the archived run at 09:00 UTC across all 54 Greedy, Absolute R+ and GSS scenario rows. There were zero differences in financial results, fees, booking counts, or other recorded result fields.
-- The 15-point Absolute R+ search-parameter sweep also matched the archived baseline in every non-timing field: net interest, expanded states, beam pruning, local-combination pruning and optimality status were unchanged.
-- Median measured runtimes were 3 ms vs 3 ms for Greedy, 2 ms vs 1 ms for GSS, and 3.40 s vs 5.87 s for Absolute R+ across the 18 scenario points per strategy. The Absolute R+ parameter-sweep median was 3.62 s vs 4.73 s. These are runner-specific samples; they are not used as proof of a speedup. The important compatibility evidence is that the financial outputs and search diagnostics are unchanged.
-- Absolute R is not part of the web-strategy sensitivity matrix and has no archived pre-change performance matrix. Its scoped compatibility is covered by the legacy search-parity tests; a dedicated pre-change Absolute timing baseline is unavailable.
-
-This is a historical scoped-regression check for the web strategies. The active acceptance requirement is to keep the current scoped outputs and diagnostics unchanged.
-
 ## Reproducibility and limitations
 
 - Run `node scripts/strategy-sensitivity.js` from the repository root to repeat the study.
 - The workflow archives the raw output as a GitHub Actions artifact.
-- Absolute R+ uses a 96-state beam, 48 local branches and a 5,000 expanded-state budget. Its results are bounded and do not prove optimality.
+- Absolute R+ uses a 96-state beam, 48 local branches and a 5,000 expanded-state budget, without a time limit, so results are repeatable. The web app's larger limits and 30-second stop are measured separately in the [Absolute R+ reference](./ABSOLUTE-PLUS#app-defaults). Neither proves optimality.
 - Absolute R is CLI-only and exhaustive; it is not included in this web-strategy comparison.
 - Strict outflows test whether the designated account can meet recurring obligations over the 24-month horizon. Duration cases schedule one strict payment per month for the selected 1–12-month period. They are a liquidity-feasibility study, not a full liquidity-preference model.
 - Published bank rates are a dated data snapshot, not guaranteed live offers. Confirm minimum balances, account eligibility, payout conditions and current tariffs with each bank before investing.

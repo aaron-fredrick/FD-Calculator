@@ -1,6 +1,37 @@
 import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
 
+// Record analytics requests and block them, so test runs never appear as real visits.
+const ANALYTICS_HOST = /(^|\.)(googletagmanager\.com|google-analytics\.com|analytics\.google\.com|doubleclick\.net|clarity\.ms)$/;
+let analyticsRequests;
+test.beforeEach(async ({ context }) => {
+  analyticsRequests = [];
+  await context.route(url => ANALYTICS_HOST.test(url.hostname), route => {
+    analyticsRequests.push(new URL(route.request().url()).hostname);
+    return route.abort();
+  });
+});
+
+test("analytics loads only after the visitor allows it", async ({ page }) => {
+  await page.goto("/web/");
+  await expect(page.locator("#privacy-banner")).toBeVisible();
+  await page.locator("#privacy-reject").click();
+  await page.reload();
+  await expect(page.locator("#run")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(analyticsRequests).toEqual([]);
+
+  await page.locator("#open-privacy-preferences").click();
+  await page.locator("#privacy-analytics").check();
+  await page.locator("#privacy-save").click();
+  await expect.poll(() => [...new Set(analyticsRequests)].sort()).toEqual(["www.clarity.ms", "www.googletagmanager.com"]);
+  // Tag Manager ignores commands that are not Arguments objects.
+  const commands = await page.evaluate(() => window.dataLayer
+    .filter(item => Object.prototype.toString.call(item) === "[object Arguments]")
+    .map(item => [item[0], item[1]].filter(value => typeof value === "string").join(" ")));
+  expect(commands).toEqual(expect.arrayContaining(["consent default", "consent update", "event page_view"]));
+});
+
 test("production web app loads and privacy preferences can be changed", async ({ page }) => {
   const pageErrors = [];
   page.on("pageerror", error => pageErrors.push(error.message));

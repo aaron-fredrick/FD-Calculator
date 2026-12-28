@@ -43,6 +43,9 @@ Setting `efd_only` to `true` with `supports_efd` set to `false` is rejected. So 
 | `beam_width` | 256 | Maximum number of candidate states retained at each search layer. |
 | `max_local_branches` | 128 | Maximum partial local-booking combinations retained during one state expansion. Set to null for exhaustive local combinations. |
 | `max_decisions` | Unlimited | Optional cap on expanded search states. |
+| `time_limit_ms` | 0 (unlimited) | Optional search time limit in milliseconds. Set it in the JSON file; there is no CLI flag. |
+
+The web app starts with tighter limits: 10,000 expanded states and 30 seconds.
 
 CLI flags override JSON values:
 

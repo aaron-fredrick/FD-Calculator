@@ -9,6 +9,14 @@ const searchMetrics = [
   { key: 'beam_pruned', label: 'Beam-pruned states', format: 'number' },
   { key: 'local_combination_pruned', label: 'Local combinations pruned', format: 'number' }
 ]
+const appDefaultMetrics = [
+  { key: 'net_interest', label: 'Net interest (LKR)', format: 'currency' },
+  { key: 'duration_ms', label: 'Runtime (ms)', format: 'number' }
+]
+const appDefaultRows = searchResults.app_defaults.results.flatMap(row => [
+  { ...row, strategy: 'Absolute R+' },
+  { sweep: row.sweep, value: row.value, strategy: 'Greedy', net_interest: row.greedy_net_interest }
+])
 </script>
 
 ## Overview
@@ -35,6 +43,9 @@ Scoped state identity, memoisation, terminal-value ranking, local ordering and r
 | `beam_width` | 256 | Maximum candidate states retained at each search layer. |
 | `max_local_branches` | 128 | Maximum partial local-booking combinations retained during one state expansion. `null` disables this local limit. |
 | `max_decisions` | Unlimited | Optional cap on expanded search states. |
+| `time_limit_ms` | 0 (unlimited) | Optional search time limit in milliseconds. When it is reached, the best plan found so far is used. |
+
+The web app starts with 10,000 expanded states and a 30-second limit.
 
 These controls limit different parts of the search. Increasing a limit can improve the best result found, but may increase runtime and memory. A larger setting is not guaranteed to improve the result monotonically because search ordering and pruning effects remain.
 
@@ -48,7 +59,7 @@ Diagnostics include expanded states, terminal leaves, bound and memo pruning, be
 
 The following controlled experiment varies one Absolute R+ search limit at a time. All runs use the actual `SimulationEngine`, the repository's DFCC, Commercial Bank and NDB catalogues, and an identical scoped scenario:
 
-- Start: 5 November 2026; horizon: 24 months.
+- Start: 5 November 2026; horizon: 42 months. Shorter plans often tie with Greedy whatever the settings, so they say little about the limits.
 - LKR 300,000 starting capital across three accounts at DFCC, Commercial Bank and NDB.
 - No inflows or outflows; eFD eligible; AIT enabled at 10%; simple interest.
 - Baseline controls: beam width 96, local branch limit 48, decision cap 5,000.
@@ -67,15 +78,21 @@ The interactive charts let you switch between net interest after AIT and fees, e
 
 <BenchmarkChart :rows="searchResults.results" group-key="sweep" category="decision_cap" x-label="Decision cap" series-name="Absolute R+" :metrics="searchMetrics" />
 
-### Observations
+### App defaults
 
-- Net interest did not change across any of the 15 parameter settings: every run returned LKR 61,886.03. In this scenario, increasing search limits did not improve the selected financial outcome.
-- Increasing beam width from 32 to 256 raised runtime from about 0.80 s to 10.53 s; the 192- and 256-wide runs both reached the 5,000-state cap.
-- Local branch limit had modest, non-monotonic runtime impact. Runtime ranged from about 4.29 s to 5.07 s. Expanded-state counts stayed near 2,800, while local-combination pruning fell as the branch limit increased.
-- Decision caps of 500, 1,000 and 2,500 were reached; caps of 5,000 and 10,000 both stopped naturally after 2,791 expanded states and produced effectively the same runtime.
-- No run proved optimality. Pruning occurred in every run, so identical net interest is evidence of a stable result for this scenario, not a global-optimality guarantee.
+The sweeps above use smaller limits than the web app so they stay repeatable. This chart runs the web app defaults (beam width 256, local branch limit 128, 10,000 states, 30 seconds) on plans of 12 to 60 months, next to Greedy.
 
-This is a historical one-factor sensitivity baseline, not a universal tuning prescription. Re-run it with different horizons, inflows and bank/account mixes before choosing production defaults. Measurements were produced by the [Absolute R+ sensitivity runner](../../scripts/gaml-sensitivity.js).
+<BenchmarkChart :rows="appDefaultRows" group-key="sweep" category="app_defaults" x-label="Horizon (months)" :metrics="appDefaultMetrics" />
+
+These runs can stop at the time limit, so a faster or slower computer may return a different plan.
+
+### Reading the results
+
+- Compare net interest with runtime. A larger limit is only worth its cost when net interest rises.
+- Results do not always improve steadily, because pruning can drop a path that would have paid off later.
+- A run that stops at its state cap or time limit, or that prunes any candidates, does not prove its plan is the best possible.
+
+The charts are rebuilt from the current bank data each time the docs are published. They cover one scenario and are not a universal tuning prescription. Re-run it with different horizons, inflows and bank/account mixes before choosing production defaults. Measurements were produced by the [Absolute R+ sensitivity runner](../../scripts/gaml-sensitivity.js).
 
 ## Diagnostics
 
