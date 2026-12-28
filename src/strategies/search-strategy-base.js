@@ -50,7 +50,7 @@ function getEligibleOptions(context, { account, amount, investmentDate, simulati
   const endDate = simulationEndDate instanceof Date ? formatISODate(simulationEndDate) : String(simulationEndDate);
   const key = JSON.stringify([
     account.id, account.bank_id, account.bank_key, account.bank_identity,
-    Boolean(account.supports_efd), round2(amount), date, endDate
+    Boolean(account.supports_efd), Boolean(account.efd_only), round2(amount), date, endDate
   ]);
   return cachedValue(
     context.eligibleOptionsCache, key,
@@ -849,7 +849,7 @@ function createContext({ options, start, end, simulation, inflow_schedule, accou
   fee_config ||= new TransferFeeConfig();
   const accountMap = new Map(accounts.map(account => [account.id, new Account({
     id: account.id, bank_key: account.bank_key, bank_id: account.bank_id,
-    label: account.label, balance: account.balance, supports_efd: account.supports_efd
+    label: account.label, balance: account.balance, supports_efd: account.supports_efd, efd_only: account.efd_only
   })]));
   if (!accountMap.has(inflow_account_id)) throw new RangeError("inflow_account_id does not reference a configured account.");
   if (!accountMap.has(consolidation_account_id)) throw new RangeError("consolidation_account_id does not reference a configured account.");

@@ -238,7 +238,7 @@ export function generateHtmlReport(result,config) {
   const configured=Array.isArray(config.accounts)?config.accounts:Object.values(config.accounts||{});
   const openingBalances=Object.fromEntries(configured.map(a=>[a.id,Number(a.balance||0)]));
   const bankNames=bankNamesFromConfig(config);
-  const accountRows=Object.values(result.accounts||{}).map(a=>({label:a.label||a.id,id:a.id,bank:bankNames[a.bank_id||a.bank_key]||String(a.bank_id||a.bank_key||"").replace(/^LK_/,"").replaceAll("_"," "),balance:amount(openingBalances[a.id]??a.balance),efd:a.supports_efd?"Enabled":"Standard FD only",role:a.id===config.consolidation_account_id?"Consolidation account":"Investment account"}));
+  const accountRows=Object.values(result.accounts||{}).map(a=>({label:a.label||a.id,id:a.id,bank:bankNames[a.bank_id||a.bank_key]||String(a.bank_id||a.bank_key||"").replace(/^LK_/,"").replaceAll("_"," "),balance:amount(openingBalances[a.id]??a.balance),efd:a.efd_only?"eFD only":a.supports_efd?"Standard and eFD":"Standard FD only",role:a.id===config.consolidation_account_id?"Consolidation account":"Investment account"}));
   const inflows=(config.inflow_summaries||[]).map(x=>({name:x.name,amount:amount(x.amount),schedule:scheduleText(x),account:result.accounts?.[x.account_id]?.label||x.account_id,occurrences:x.occurrences,total:amount(x.total)}));
   const outflows=(config.outflow_summaries||[]).map(x=>({name:x.name,amount:amount(x.amount),schedule:scheduleText(x),account:result.accounts?.[x.account_id]?.label||x.account_id,occurrences:x.occurrences,total:amount(x.total),policy:x.payment_policy||"—"}));
   const catalogueRows=[...new Map(Object.values(result.accounts||{}).map(account=>{
@@ -247,7 +247,7 @@ export function generateHtmlReport(result,config) {
     const labels={populated_direct:"Direct bank source",populated_secondary:"Secondary source",no_public_rate_verified:"No public rate verified"};return [id,{bank:bankNames[id]||id,status:labels[entry.research_status]||entry.research_status||"Source status not recorded",reviewed:entry.dataset_reviewed_at||"Review date not recorded"}];
   })).values()];
   const catalogueTable=table("Selected-bank source status",[["bank","Bank"],["status","Catalogue source status"],["reviewed","Last reviewed"]],catalogueRows);
-  const accountTable=table("Accounts",[["label","Account"],["id","Account ID"],["bank","Bank"],["balance","Opening balance (LKR)"],["efd","eFD capability"],["role","Role"]],accountRows);
+  const accountTable=table("Accounts",[["label","Account"],["id","Account ID"],["bank","Bank"],["balance","Opening balance (LKR)"],["efd","FD products used"],["role","Role"]],accountRows);
   const inflowTable=table("Planned inflows",[["name","Inflow"],["amount","Per occurrence (LKR)"],["schedule","Schedule"],["account","Credit account"],["occurrences","Count"],["total","Total (LKR)"]],inflows);
   const outflowTable=table("Planned outflows",[["name","Outflow"],["amount","Per occurrence (LKR)"],["schedule","Schedule"],["account","Debit account"],["occurrences","Count"],["total","Total (LKR)"],["policy","Payment policy"]],outflows);
   const execution=buildExecution(result,accountDisplay);

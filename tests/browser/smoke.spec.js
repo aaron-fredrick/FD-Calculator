@@ -336,3 +336,22 @@ test("importing a scenario keeps its schedules, dates, fees and limits", async (
   await expect(page.locator("#custom-fees")).toBeHidden();
   expect((await draft()).transfer_fees.custom_fees).toEqual([]);
 });
+
+test("an account can be limited to eFDs only, and explains when its bank has none", async ({ page }) => {
+  await page.goto("/web/");
+  await expect(page.locator("#accounts-list .account")).toHaveCount(1);
+  const products = page.locator("#accounts-list [data-products]");
+  await expect(products).toHaveValue("standard");
+  await page.locator("#accounts-list [data-bank]").selectOption("LK_COMMERCIAL_BANK_OF_CEYLON");
+  await page.locator("#accounts-list [data-balance]").fill("500000");
+  await products.selectOption("efd");
+  await page.locator("#strategy-choice").selectOption("greedy");
+  await page.locator("#run").click();
+  await expect(page.locator("#results")).toBeVisible({ timeout: 30_000 });
+
+  await page.reload();
+  await expect(products).toHaveValue("efd");
+  await page.locator("#accounts-list [data-bank]").selectOption("LK_PEOPLES_BANK");
+  await page.locator("#run").click();
+  await expect(page.locator("#error")).toContainText("Account “People's Bank account” has no compatible FD products. It is set to eFDs only");
+});

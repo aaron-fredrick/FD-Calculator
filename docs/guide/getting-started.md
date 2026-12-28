@@ -11,7 +11,7 @@ Open the [FD Cal web application](https://aaron-fredrick.github.io/FD-Calculator
 The web configurator follows four stages:
 
 1. **Investment window** — set the start and end dates. Deposits that cannot mature within the selected window are excluded.
-2. **Bank accounts** — select the banks and enter only the amount allocated to this plan, not the full bank-account balance. Choose the consolidation account that receives the portfolio's remaining cash for final valuation. This is not an executable transfer.
+2. **Bank accounts** — select the banks and enter only the amount allocated to this plan, not the full bank-account balance. Choose the consolidation account that receives the portfolio's remaining cash for final valuation. This is not an executable transfer. Under **FD products**, choose what each account may use: standard FDs only, standard and eFDs, or eFDs only. An eFDs-only account needs a bank with eFDs in the catalogue.
 3. **Cash-flow plans** — add recurring or date-specific inflows and outflows. Specific dates use `YYYY-MM-DD`, separated by commas, and must fall within the investment window. Outflow policies mean:
    - **Strict:** the simulation is invalid if the account cannot pay the full amount.
    - **Defer:** carry the unpaid amount forward.
