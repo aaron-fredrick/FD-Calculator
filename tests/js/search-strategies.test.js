@@ -316,6 +316,21 @@ test("Absolute+ adopts the GSS plan only when it is worth more than its own and 
   assert.equal(limited.optimality_proven, false);
   assert.ok(Math.abs(limited.final_value - gss.final_value) < 0.01);
 
+  // A slow GSS check uses up the search time instead of running past the limit.
+  const timed = readings => {
+    let index = 0;
+    return run(new AbsolutePlusStrategy({
+      time_limit_ms: 15, clock: () => readings[Math.min(index++, readings.length - 1)]
+    }), input());
+  };
+  const slowGss = timed([0, 0, 0, 10, 10]);
+  assert.equal(slowGss.search_diagnostics.budget_stop_reason, "time_limit");
+  assert.equal(slowGss.search_diagnostics.expanded_states, 0);
+  assert.equal(slowGss.search_diagnostics.result_selection.selected, "GSS");
+  // When Greedy is already slow, GSS is skipped.
+  const slowGreedy = timed([0, 5, 5, 25]);
+  assert.equal(slowGreedy.search_diagnostics.result_selection.selected, "Greedy");
+
   const full = run(new AbsolutePlusStrategy(), input());
   assert.ok(full.final_value >= gss.final_value - 0.01);
   assert.notEqual(full.search_diagnostics.result_selection.selected, "GSS");

@@ -1466,7 +1466,9 @@ export class SearchStrategyBase {
       compound: this.compound, actual_leap_year: this.actual_leap_year,
       ait_enabled: this.ait_enabled, ait_rate: this.ait_rate
     });
+    const planningStartedAt = this.clock();
     const greedy = new SimulationEngine().runUnfinalized(greedyStrategy, input);
+    const greedyElapsed = this.clock() - planningStartedAt;
     const liabilities = sum(greedy.outstanding_outflows.map(item => Number(item.remaining || 0)));
     const greedyObjective = greedy.valid
       ? greedy.final_value - calculateFinalSweepFees(greedy.accounts, context.consolidationId, context.feeConfig) - liabilities
@@ -1533,8 +1535,29 @@ export class SearchStrategyBase {
       maxDecisions: goalSearchBudget, maxLocalBranches: this.max_local_branches,
       beamWidth: this.beam_width, ...(this.time_limit_ms > 0 ? { timeLimitMs: this.time_limit_ms } : {}), endDate: context.endDate
     };
+    // Bounded search can prune a path that GSS finds, so GSS is a second baseline.
+    // GSS cannot be interrupted and takes about as long as Greedy. Check it first,
+    // charge it to the time limit, and skip it when it could use most of that limit.
+    let gssObjective = -Infinity;
+    let gssElapsed = 0;
+    const gssFits = this.time_limit_ms === 0 || greedyElapsed <= this.time_limit_ms / 4;
+    if (this.mode === "gaml" && !goalMode && gssFits) {
+      const gssStartedAt = this.clock();
+      try {
+        const gss = new SimulationEngine().runUnfinalized(createGssPlanStrategy(this), input);
+        if (gss.valid) gssObjective = scopedObjective(gss, context);
+      } catch {
+        // GSS throws when it has no feasible plan; keep the other candidates.
+      }
+      gssElapsed = this.clock() - gssStartedAt;
+      // Adopting the plan runs GSS once more, so keep time for that too.
+      if (gssObjective > greedyObjective + EPS) gssElapsed *= 2;
+    }
     const searchStartedAt = this.clock();
-    const budget = { deadlineAt: this.time_limit_ms > 0 ? searchStartedAt + this.time_limit_ms : null, now: this.clock };
+    const budget = {
+      deadlineAt: this.time_limit_ms > 0 ? searchStartedAt + this.time_limit_ms - gssElapsed : null,
+      now: this.clock
+    };
     const search = this.mode === "absolute"
       ? runAbsolute(initial, context, settings, counters, evaluateGoal, initialGoalScore, budget)
       : runGaml(initial, context, settings, counters, evaluateGoal, initialGoalScore, budget);
@@ -1650,18 +1673,8 @@ export class SearchStrategyBase {
       }
 
       const candidateObjective = selectedReplay ? scopedObjective(selectedReplay, context) : -Infinity;
-      // Bounded search can prune a path that GSS finds. Adopt the GSS plan only
-      // when it is worth more, so ties keep the searched or Greedy plan.
-      let gssObjective = -Infinity;
-      if (this.mode === "gaml") {
-        try {
-          const gss = new SimulationEngine().runUnfinalized(createGssPlanStrategy(this), input);
-          if (gss.valid) gssObjective = scopedObjective(gss, context);
-        } catch {
-          // GSS throws when it has no feasible plan; keep the other candidates.
-        }
-        useGssPlan = gssObjective > Math.max(candidateObjective, greedyObjective) + EPS;
-      }
+      // Ties keep the searched or Greedy plan.
+      useGssPlan = gssObjective > Math.max(candidateObjective, greedyObjective) + EPS;
       diagnostics.result_selection = useGssPlan ? {
         selected: "GSS",
         reason: "gss_financially_better",
