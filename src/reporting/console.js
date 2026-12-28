@@ -1,3 +1,5 @@
+import { xirr } from "./xirr.js";
+
 const W=132;
 const RESET="\x1b[0m",BOLD="\x1b[1m",DIM="\x1b[2m";
 const C={date:"\x1b[36m",desc:"\x1b[90m",sep:"\x1b[90m",inflow:"\x1b[94m",outflow:"\x1b[91m",transfer:"\x1b[96m",carry:"\x1b[93m",booking:"\x1b[95m",maturity:"\x1b[32m",cash:"\x1b[92m",idle:"\x1b[90m",orange:"\x1b[38;5;208m",purple:"\x1b[38;5;183m"};
@@ -9,17 +11,6 @@ const pad=(v,n)=>String(v??"").slice(0,n).padEnd(n);
 const line=(char="-")=>char.repeat(W);
 const color=(s,c,on)=>on?c+s+RESET:s;
 const summaryLine=(label,value,c,on)=>"  "+color(pad(label,34),c,on)+" : "+color(BOLD+value, BOLD,on);
-function xirr(result){
- const events=Object.values(result.timeline).flat(),contrib=new Map(),withdrawals=new Map();
- for(const e of events){const d=date(e.on_date);if(e.event_type==="inflow"&&e.amount>0)contrib.set(d,(contrib.get(d)||0)+e.amount);if(e.event_type==="outflow"&&e.amount<0)withdrawals.set(d,(withdrawals.get(d)||0)-e.amount);}
- const opening=Math.max(0,result.total_principal-[...contrib.values()].reduce((a,b)=>a+b,0)),first=events.map(e=>date(e.on_date)).sort()[0];
- const flows=[];if(opening>0)flows.push([first,-opening]);for(const [d,v] of contrib)if(v>0)flows.push([d,-v]);for(const [d,v] of withdrawals)if(v>0)flows.push([d,v]);
- const liabilities=(result.outstanding_outflows||[]).reduce((a,x)=>a+Number(x.remaining||0),0),terminal=Number(result.final_value_after_ait??result.final_value)-Number(result.total_outflows_paid||0)-liabilities;
- flows.push([date(result.end_date),terminal]);if(!flows.some(x=>x[1]<0))return null;
- const origin=Math.min(...flows.map(x=>Date.parse(x[0]+"T00:00:00"))),dated=flows.map(([d,v])=>[(Date.parse(d+"T00:00:00")-origin)/86400000/365,v]);
- const npv=r=>dated.reduce((s,[t,v])=>s+v/Math.pow(1+r,t),0);let lo=-.999999,hi=1,lv=npv(lo),hv=npv(hi);while(lv*hv>0&&hi<1e6){hi=hi*2+1;hv=npv(hi);}if(lv*hv>0)return null;
- for(let i=0;i<200;i++){const mid=(lo+hi)/2,mv=npv(mid);if(Math.abs(mv)<1e-8)return mid*100;if(lv*mv<=0){hi=mid;hv=mv}else{lo=mid;lv=mv}}return (lo+hi)/2*100;
-}
 function timelineText(result,on){
  const out=[],typeWidth=20,sep="  "+"-".repeat(12)+" "+"-".repeat(12)+" "+"-".repeat(typeWidth)+" "+"-".repeat(14)+" "+"-".repeat(14)+"   "+"-".repeat(55);
  out.push("",line("="),"  EVENT TIMELINE  ["+result.strategy_name+" strategy]",line("="));
