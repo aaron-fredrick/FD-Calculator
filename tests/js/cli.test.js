@@ -69,7 +69,7 @@ test("bank data loader preserves verified age-segment product boundaries",async(
  assert.equal(seylanSenior.length,12);
  assert.ok(seylanSenior.every(option=>option.min_age===60&&option.min_age_inclusive===false));
  const seylanMinimum=(period,payout="")=>seylanSenior.find(option=>option.period_str===period&&option.payout_period_str===payout)?.min_amount;
- assert.equal(seylanMinimum("60m"),100000);assert.equal(seylanMinimum("7m"),2000000);assert.equal(seylanMinimum("12m","1m"),25000);
+ assert.equal(seylanMinimum("60m"),100000);assert.equal(seylanMinimum("7m"),2000000);assert.equal(seylanMinimum("12m","1m"),25000.01);
  assert.equal(seylanMinimum("12m"),undefined,"Senior terms without a published minimum stay out of the catalogue.");
  assert.equal(sey.filter(option=>option.customer_segment==="minor").length,0,"Seylan Minor FD has no published minimum.");
 });
@@ -88,6 +88,10 @@ test("special deposit products keep their own age, minimum and online conditions
  assert.ok(commercial.filter(option=>option.is_efd).every(option=>option.min_amount===25000));
  const union=await loadFDOptions(index,["LK_UNION_BANK_OF_COLOMBO"]);
  assert.ok(union.some(option=>option.is_efd)&&union.some(option=>!option.is_efd));
+ // Seylan pays monthly interest only on deposits over LKR 25,000, so exactly 25,000 must not qualify.
+ const seylan=(await loadFDOptions(index,["LK_SEYLAN_BANK"])).filter(option=>option.payout_type==="periodic_interest"&&option.min_amount<100000);
+ assert.equal(seylan.length,8);
+ assert.ok(seylan.every(option=>!option.canInvest(25000,"2026-01-01","2032-01-01")&&option.canInvest(25000.01,"2026-01-01","2032-01-01")));
 });
 
 test("Greedy CLI executes from JSON config and writes a standalone report",async()=>{
