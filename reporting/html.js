@@ -1,4 +1,5 @@
 import { REPORT_TEMPLATE, REPORT_CSS, REPORT_JS } from "./template.js";
+import { xirr } from "./xirr.js";
 
 const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({
   "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
@@ -33,31 +34,6 @@ const table = (title, columns, rows) => {
     : '<tr><td colspan="'+columns.length+'" class="empty">None configured</td></tr>';
   return '<details class="collapsible-table"><summary>'+esc(title)+' <span>'+rows.length+' rows · click to expand</span></summary><div class="table-wrap"><table><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table></div></details>';
 };
-function xirr(result) {
-  const flows = [];
-  const byDate = new Map();
-  for (const events of Object.values(result.timeline || {})) for (const event of events) {
-    const d=iso(event.on_date);
-    if (event.event_type==="inflow" && event.amount>0) byDate.set(d,(byDate.get(d)||0)-event.amount);
-    if (event.event_type==="outflow" && event.amount<0) byDate.set(d,(byDate.get(d)||0)-event.amount);
-  }
-  const opening = Math.max(0, Number(result.total_principal||0)-[...byDate.values()].reduce((s,v)=>s+Math.max(0,-v),0));
-  const dates=[...byDate.keys()].sort();
-  if(opening>0 && dates.length) byDate.set(dates[0],(byDate.get(dates[0])||0)-opening);
-  for(const [d,v] of byDate) if(v) flows.push([d,v]);
-  const terminal=Number(result.final_value??0)-Number(result.total_outflows_paid||0)-
-    (result.outstanding_outflows||[]).reduce((s,x)=>s+Number(x.remaining||0),0);
-  flows.push([iso(result.end_date),terminal]);
-  if(!flows.some(([,v])=>v<0)) return null;
-  const origin=Math.min(...flows.map(([d])=>Date.parse(d+"T00:00:00")));
-  const dated=flows.map(([d,v])=>[(Date.parse(d+"T00:00:00")-origin)/86400000/365,v]);
-  const npv=r=>dated.reduce((s,[t,v])=>s+v/Math.pow(1+r,t),0);
-  let lo=-.999999,hi=1,lv=npv(lo),hv=npv(hi);
-  while(lv*hv>0&&hi<1e6){hi=hi*2+1;hv=npv(hi);}
-  if(lv*hv>0)return null;
-  for(let i=0;i<160;i++){const mid=(lo+hi)/2,mv=npv(mid);if(Math.abs(mv)<1e-8)return mid*100;if(lv*mv<=0){hi=mid;hv=mv;}else{lo=mid;lv=mv;}}
-  return (lo+hi)/2*100;
-}
 function bankNamesFromConfig(config) {
   const source=config.bank_registry||config.bankRegistry||{};
   return Object.fromEntries(Object.entries(source).map(([id,row])=>[id,typeof row==="string"?row:row?.name||id]));
@@ -117,7 +93,7 @@ export function buildAccountChart(result,config,start,end,openingBalances) {
         append(date,++stage,label);
       } else if(e.event_type==="transfer"){
         if(label.startsWith("Transfer to ")||label.startsWith("Final sweep to ")){
-          cash[id]=(cash[id]||0)-Math.abs(amt);const channel=e.transfer_channel==="intra_bank"?"INTRA-BANK":"INTER-BANK";
+          cash[id]=(cash[id]||0)-(Math.abs(amt)-Number(e.fee||0));const channel=e.transfer_channel==="intra_bank"?"INTRA-BANK":"INTER-BANK";
           append(date,++stage,channel+" TO");if(e.fee>0){cash[id]=(cash[id]||0)-e.fee;append(date,++stage,channel+" TF");}
         }else if(label.startsWith("Transfer received")||label.startsWith("Final sweep received")){
           cash[id]=(cash[id]||0)+amt;append(date,++stage,e.transfer_channel==="intra_bank"?"INTRA-BANK TI":"INTER-BANK TI");
