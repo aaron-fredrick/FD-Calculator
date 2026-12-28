@@ -41,7 +41,7 @@ export class SimulationRuntime {
     this.openingTriggerAlways = Boolean(opening_trigger_always);
     this.accounts = new Map(context.accounts.map(account => [account.id, new Account({
       id: account.id, bank_id: account.bank_id, bank_key: account.bank_key,
-      label: account.label, balance: account.balance, supports_efd: account.supports_efd
+      label: account.label, balance: account.balance, supports_efd: account.supports_efd, efd_only: account.efd_only
     })]));
     this.state = null;
     this.provenance = new BalanceProvenance(this.accounts.keys());
@@ -370,7 +370,7 @@ export class SimulationRuntime {
         throw new RangeError("Booking is not eligible: " + JSON.stringify({
           date: formatISODate(this.currentDate), account_id: target.id, principal,
           available, minimum: option.min_amount, efd: option.is_efd,
-          supports_efd: target.supports_efd, accountEligible, fitsHorizon,
+          supports_efd: target.supports_efd, efd_only: target.efd_only, accountEligible, fitsHorizon,
           maturity: formatISODate(option.maturityDate(this.currentDate)),
           end: this.context.end_iso
         }));
@@ -518,7 +518,7 @@ export class SimulationRuntime {
     for (const [id, account] of this.accounts) {
       accounts[id] = new Account({
         id, bank_id: account.bank_id, bank_key: account.bank_key, label: account.label,
-        balance: balances.get(id) ?? 0, supports_efd: account.supports_efd
+        balance: balances.get(id) ?? 0, supports_efd: account.supports_efd, efd_only: account.efd_only
       });
     }
     const outstanding = this.pending.map(item => ({
