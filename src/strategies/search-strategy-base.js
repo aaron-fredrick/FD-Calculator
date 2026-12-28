@@ -3,6 +3,7 @@ import { EventType, normalizeInflowSchedule } from "../core/events.js";
 import { formatISODate, parseISODate, daysBetween } from "../core/dates.js";
 import { processOutflows, validateOutflowSchedule } from "../core/cashflows.js";
 import { GreedyStrategy } from "./greedy.js";
+import { GSSStrategy } from "./gss.js";
 import { SimulationEngine } from "../core/simulation.js";
 import { BalanceProvenance } from "../core/balance-provenance.js";
 import {
@@ -259,6 +260,28 @@ export function createPathReplayStrategy(path, engineContext, runtimeSettings = 
         }
       };
     }
+  };
+}
+
+/**
+ * GSS plan executed with another strategy's runtime settings, so its replayed
+ * result is exactly what the caller would produce by adopting the plan.
+ */
+function createGssPlanStrategy(runtimeSettings) {
+  return {
+    name: runtimeSettings.name,
+    compound: runtimeSettings.compound,
+    actual_leap_year: runtimeSettings.actual_leap_year,
+    ait_enabled: runtimeSettings.ait_enabled,
+    ait_rate: runtimeSettings.ait_rate,
+    outflow_account_tiebreak: runtimeSettings.outflow_account_tiebreak,
+    outflow_due_date_sort: runtimeSettings.outflow_due_date_sort,
+    round_balances: runtimeSettings.round_balances,
+    opening_trigger_always: runtimeSettings.opening_trigger_always,
+    createSession: context => new GSSStrategy({
+      compound: runtimeSettings.compound, actual_leap_year: runtimeSettings.actual_leap_year,
+      ait_enabled: runtimeSettings.ait_enabled, ait_rate: runtimeSettings.ait_rate
+    }).createSession(context)
   };
 }
 
@@ -1551,6 +1574,7 @@ export class SearchStrategyBase {
     let selectedPath = null;
     let selectedContinuation = false;
     let selectedReplay = null;
+    let useGssPlan = false;
 
     if (goalMode) {
       if (search.bestNode) selectedPath = nodePath(search.bestNode);
@@ -1626,7 +1650,28 @@ export class SearchStrategyBase {
       }
 
       const candidateObjective = selectedReplay ? scopedObjective(selectedReplay, context) : -Infinity;
-      diagnostics.result_selection = {
+      // Bounded search can prune a path that GSS finds. Adopt the GSS plan only
+      // when it is worth more, so ties keep the searched or Greedy plan.
+      let gssObjective = -Infinity;
+      if (this.mode === "gaml") {
+        try {
+          const gss = new SimulationEngine().runUnfinalized(createGssPlanStrategy(this), input);
+          if (gss.valid) gssObjective = scopedObjective(gss, context);
+        } catch {
+          // GSS throws when it has no feasible plan; keep the other candidates.
+        }
+        useGssPlan = gssObjective > Math.max(candidateObjective, greedyObjective) + EPS;
+      }
+      diagnostics.result_selection = useGssPlan ? {
+        selected: "GSS",
+        reason: "gss_financially_better",
+        completion_mode: "gss_fallback",
+        candidates_replayed: replayedCandidates,
+        rejected_replays: rejectedReplays,
+        candidate_objective: Number.isFinite(candidateObjective) ? candidateObjective : null,
+        greedy_objective: Number.isFinite(greedyObjective) ? greedyObjective : null,
+        gss_objective: gssObjective
+      } : {
         selected: selectedPath ? this.name : "Greedy",
         reason: !selectedPath ? "no_absolute_candidate_beats_greedy"
           : candidateObjective > greedyObjective + EPS ? "absolute_financially_better"
@@ -1642,6 +1687,13 @@ export class SearchStrategyBase {
           ? sum((selectedReplay.outstanding_outflows ?? []).map(item => Number(item.remaining || 0))) : null,
         greedy_outstanding: sum((greedy.outstanding_outflows ?? []).map(item => Number(item.remaining || 0)))
       };
+    }
+
+    if (useGssPlan) {
+      diagnostics.optimality_proven = false;
+      const session = createGssPlanStrategy(this).createSession(engineContext);
+      session.resultMetadata = { ...resultMetadata, optimality_proven: false };
+      return session;
     }
 
     if (!selectedPath) {

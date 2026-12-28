@@ -295,3 +295,28 @@ test("every strategy books only eFDs for an eFD-only account, even when a standa
     assert.equal(result.accounts["efd-only"].efd_only, true);
   }
 });
+
+test("Absolute+ adopts the GSS plan only when it is worth more than its own and Greedy's", () => {
+  const input = () => ({
+    options: [["90d", 6.5, 30000], ["30d", 10, 40000]].map(([period_str, annual_rate, min_amount]) =>
+      new FDOption({ label: period_str, bank_id: "BANK_A", bank_key: "bank_a", period_str, annual_rate, min_amount })),
+    start: "2026-01-01", end: "2027-01-15",
+    accounts: [new Account({ id: "main", bank_id: "BANK_A", bank_key: "bank_a", balance: 50000 })],
+    inflow_account_id: "main", consolidation_account_id: "main",
+    inflow_schedule: { "2026-06-01": { main: 30000 } }, outflow_schedule: {}, fee_config: new TransferFeeConfig()
+  });
+  const greedy = run(new GreedyStrategy(), input());
+  const gss = run(new GSSStrategy(), input());
+  assert.ok(gss.final_value > greedy.final_value + 1);
+
+  // The tightest limits prune the better path, so only GSS finds it.
+  const limited = run(new AbsolutePlusStrategy({ beam_width: 1, max_local_branches: 1, max_decisions: 1 }), input());
+  assert.equal(limited.search_diagnostics.result_selection.selected, "GSS");
+  assert.equal(limited.strategy_name, "Absolute R+");
+  assert.equal(limited.optimality_proven, false);
+  assert.ok(Math.abs(limited.final_value - gss.final_value) < 0.01);
+
+  const full = run(new AbsolutePlusStrategy(), input());
+  assert.ok(full.final_value >= gss.final_value - 0.01);
+  assert.notEqual(full.search_diagnostics.result_selection.selected, "GSS");
+});

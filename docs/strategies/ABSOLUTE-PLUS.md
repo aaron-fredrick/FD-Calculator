@@ -24,7 +24,8 @@ Absolute R+ is the bounded, layered search strategy for the **scoped date-range 
 3. Expand each retained search state into feasible local booking, consolidation and carry decisions.
 4. Advance each candidate to the next relevant event date, including FD cash flows/maturities, inflows and outflows.
 5. Score states using the scoped terminal-portfolio objective and retain a bounded frontier.
-6. Emit the best retained path as revision-bound session decisions. `SimulationRuntime` processes actual events and executes those decisions.
+6. Compare the best retained path with the Greedy and GSS plans, and use GSS only when it is worth more. Absolute R+ therefore never finishes below either one when that plan is valid under its own settings.
+7. Emit the chosen plan as revision-bound session decisions. `SimulationRuntime` processes actual events and executes those decisions.
 
 Scoped state identity, memoisation, terminal-value ranking, local ordering and root-strategy diversity remain the strategy's defining behaviour.
 
