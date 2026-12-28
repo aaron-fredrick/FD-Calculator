@@ -20,7 +20,7 @@ const POLICY_ORDER = { strict: 0, defer: 1, best_effort: 2 };
 function cloneAccount(account) {
   return new Account({
     id: account.id, bank_id: account.bank_id, bank_key: account.bank_key,
-    label: account.label, balance: account.balance, supports_efd: account.supports_efd
+    label: account.label, balance: account.balance, supports_efd: account.supports_efd, efd_only: account.efd_only
   });
 }
 

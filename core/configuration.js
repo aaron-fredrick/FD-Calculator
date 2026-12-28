@@ -129,7 +129,10 @@ export function validateConfiguration(raw, { bankRegistry, bankKeyById, options,
     if (!bankKey) throw new RangeError(`Bank ${bankId} has no FD-options index entry.`);
     const supportsEfd = entry.supports_efd ?? true;
     if (typeof supportsEfd !== "boolean") throw new TypeError(`accounts[${id}].supports_efd must be boolean.`);
-    const account = new Account({ id, bank_id: bankId, bank_key: bankKey, label: String(entry.label ?? "").trim(), balance: finiteNonNegative(entry.balance ?? 0, `accounts[${id}].balance`), supports_efd: supportsEfd });
+    const efdOnly = entry.efd_only ?? false;
+    if (typeof efdOnly !== "boolean") throw new TypeError(`accounts[${id}].efd_only must be boolean.`);
+    if (efdOnly && !supportsEfd) throw new TypeError(`accounts[${id}].efd_only requires supports_efd to be true.`);
+    const account = new Account({ id, bank_id: bankId, bank_key: bankKey, label: String(entry.label ?? "").trim(), balance: finiteNonNegative(entry.balance ?? 0, `accounts[${id}].balance`), supports_efd: supportsEfd, efd_only: efdOnly });
     accounts.push(account); accountIds.add(id);
     if (!bankIds.includes(bankId)) bankIds.push(bankId);
   }
@@ -145,7 +148,7 @@ export function validateConfiguration(raw, { bankRegistry, bankKeyById, options,
   if (!eligibleOptions.length) throw new RangeError("No FD products match the selected age-based product filters. Enable senior citizen or minor FDs, or select general products.");
   for (const account of accounts) {
     const eligible = eligibleOptions.some(option => (!option.bank_identity || option.bank_identity === account.bank_identity) && account.canUseOption(option));
-    if (!eligible) throw new RangeError(`Account ${account.id} has no compatible FD products.`);
+    if (!eligible) throw new RangeError(`Account ${account.id} has no compatible FD products.${account.efd_only ? " It is set to eFDs only, but no eFD at its bank matches the selected product filters." : ""}`);
   }
 
   const inflows = buildCashSchedule(raw.inflows ?? [], "inflow", { start, end, accountIds, today });

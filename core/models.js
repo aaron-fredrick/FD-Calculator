@@ -15,9 +15,11 @@ export const AIT_ASSUMPTION = Object.freeze({
 export const AIT_RATE = AIT_ASSUMPTION.rate;
 
 export class Account {
-  constructor({ id, bank_id = "", bank_key = "", label = "", balance = 0, supports_efd = true }) {
+  constructor({ id, bank_id = "", bank_key = "", label = "", balance = 0, supports_efd = true, efd_only = false }) {
     if (!String(id ?? "").trim()) throw new TypeError("Account id is required.");
     if (typeof supports_efd !== "boolean") throw new TypeError("supports_efd must be a boolean.");
+    if (typeof efd_only !== "boolean") throw new TypeError("efd_only must be a boolean.");
+    if (efd_only && !supports_efd) throw new TypeError("efd_only requires supports_efd to be true.");
     if (!Number.isFinite(balance) || balance < 0) throw new RangeError("Account balance must be finite and non-negative.");
     this.id = String(id);
     this.bank_id = bank_id;
@@ -25,9 +27,10 @@ export class Account {
     this.label = label || `${(bank_key || bank_id).replace(/\b\w/g, c => c.toUpperCase())} Account`;
     this.balance = balance;
     this.supports_efd = supports_efd;
+    this.efd_only = efd_only;
   }
   get bank_identity() { return this.bank_id || this.bank_key; }
-  canUseOption(option) { return !option.is_efd || this.supports_efd; }
+  canUseOption(option) { return option.is_efd ? this.supports_efd : !this.efd_only; }
 }
 
 export class TransferFeeConfig {
