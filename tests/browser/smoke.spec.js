@@ -293,3 +293,46 @@ test("scenario data is only rendered where Clarity session replay masks it", asy
   await expect(page.locator("#metrics")).toContainText("1,234,567");
   expect(await exposed(values)).toEqual([]);
 });
+
+test("importing a scenario keeps its schedules, dates, fees and limits", async ({ page }) => {
+  await page.goto("/web/");
+  await expect(page.locator("#accounts-list .account")).toHaveCount(1);
+  const [first, second] = await page.locator("#accounts-list [data-bank] option:not([disabled])")
+    .evaluateAll(options => options.map(option => option.value));
+  const customFees = [{ from_bank_id: first, to_bank_id: second, amount: 999 }];
+  const draft = () => page.evaluate(() => JSON.parse(localStorage.getItem("fd-cal:draft:v1")));
+  await page.locator("#config-file").setInputFiles({
+    name: "scenario.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({
+      strategy: "greedy",
+      investment: { start_date: "2027-01-01", end_date: "investment_start+1y" },
+      accounts: { a: { bank_id: first, balance: 500000 }, b: { bank_id: second, balance: 300000 } },
+      consolidation_account_id: "a",
+      inflows: [{ amount: 1000, account_id: "a", interval: "14d" }],
+      outflows: [{ amount: 500, account_id: "a", interval: "1m", start_date: "investment_start+3m" }],
+      transfer_fees: { custom_fees: customFees },
+      gaml_settings: { max_local_branches: null }
+    }))
+  });
+  await expect(page.locator("#accounts-list .account")).toHaveCount(2);
+  await expect(page.locator("#error")).toBeHidden();
+  await expect(page.locator("#custom-fees")).toContainText("LKR 999.00");
+
+  const check = async () => {
+    const saved = await draft();
+    expect(saved.investment).toEqual({ start_date: "2027-01-01", end_date: "2028-01-01" });
+    expect(saved.inflows[0]).toMatchObject({ interval: "14d", start_date: "2027-01-15", end_date: "2028-01-01" });
+    expect(saved.outflows[0]).toMatchObject({ interval: "1m", start_date: "2027-04-01" });
+    expect(saved.transfer_fees.custom_fees).toEqual(customFees);
+    expect(saved.gaml_settings.max_local_branches).toBeNull();
+  };
+  await check();
+  await page.reload();
+  await expect(page.locator("#accounts-list .account")).toHaveCount(2);
+  await page.locator("#run").click();
+  await expect(page.locator("#results")).toBeVisible({ timeout: 25_000 });
+  await check();
+
+  await page.locator("#remove-custom-fees").click();
+  await expect(page.locator("#custom-fees")).toBeHidden();
+  expect((await draft()).transfer_fees.custom_fees).toEqual([]);
+});
