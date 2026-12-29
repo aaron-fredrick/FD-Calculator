@@ -93,10 +93,11 @@ export default defineConfig({
             ],
           },
           {
-            text: 'Goal',
+            text: 'Goal and ongoing plans',
             collapsed: false,
             items: [
-              { text: 'Rework plan', link: '/strategies/goal-mode-rework-plan' },
+              { text: 'Savings goal', link: '/strategies/goal-achievement' },
+              { text: 'Ongoing growth', link: '/strategies/continuous-growth' },
             ],
           },
         ],

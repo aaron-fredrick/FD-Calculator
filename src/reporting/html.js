@@ -1,5 +1,6 @@
 import { REPORT_TEMPLATE, REPORT_CSS, REPORT_JS } from "./template.js";
 import { xirr } from "./xirr.js";
+import { continuousNote, goalConfidence, percentage } from "./planned-modes.js";
 
 const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({
   "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
@@ -273,7 +274,25 @@ export function generateHtmlReport(result,config) {
     '<article class="panel"><small>Consolidation account</small><strong>'+esc(accountDisplay[config.consolidation_account_id]||config.consolidation_account_id||"—")+'</strong><p>Terminal cash destination</p></article>'+
     '<article class="panel"><small>Default transfer fees</small><strong>'+money(fee.default_inter_bank_fee||0)+'</strong><p>Inter-bank · Same-bank '+money(fee.same_bank_fee||0)+'</p></article></div>';
   const warning=result.outstanding_outflows?.length?'<p class="warning">Outstanding outflows remain: '+esc(result.outstanding_outflows.map(x=>x.name+" "+amount(x.remaining)).join("; "))+'</p>':"";
-  const goal=result.goal_outcome??null;
+  const balanceGoal=result.goal_outcome?.metric==="account_balance"?result.goal_outcome:null;
+  const goal=balanceGoal?null:result.goal_outcome??null;
+  const tile=(label,value,note)=>'<div class="outcome-metric"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong><p>'+esc(note)+'</p></div>';
+  const accountName=id=>accountDisplay[id]||id||"—";
+  const balanceGoalPanel=balanceGoal?'<div class="equation-panel"><b>Goal reached · balance in '+esc(accountName(balanceGoal.account_id))+'</b><div class="outcome-grid">'+
+    tile("Goal target (LKR)",amount(balanceGoal.target),"The balance you want in the goal account.")+
+    tile("Goal date",balanceGoal.achievement_date,"The earliest date found.")+
+    tile("Time to goal",count(balanceGoal.elapsed_days)+" days","Calendar days from the start date.")+
+    tile("Balance on that date (LKR)",amount(balanceGoal.actual),"After all money moves to the goal account, with tax and fees paid.")+
+    tile("Fastest plan",balanceGoal.planned_by,"The strategy that reached the goal first.")+
+    '</div><p class="muted">'+esc(goalConfidence(balanceGoal))+'</p></div>':'';
+  const endless=result.continuous_outcome??null;
+  const endlessPanel=endless?'<div class="equation-panel"><b>Best repeating pattern · '+esc(endless.pattern_name)+'</b><div class="outcome-grid">'+
+    tile("Yearly return",percentage(endless.annual_return),"After tax and transfer fees.")+
+    tile("Money kept at",endless.home_account_id?accountName(endless.home_account_id):"Each own account",endless.home_account_id?"Gather money here when it repays the transfer fee within a year.":"Every account reinvests its own money.")+
+    endless.checkpoints.map(point=>tile((point.years?"After "+point.years+(point.years===1?" year":" years"):"On "+point.date)+" (LKR)",amount(point.value),point.date)).join("")+
+    '</div><p class="muted">'+esc(continuousNote(endless))+'</p></div>'+
+    table("What to repeat",[["account","Account"],["product","Deposit"],["rate","Rate"],["yield","Yearly yield when repeated"],["share","Share of invested money"]],endless.steps.map(step=>({account:accountName(step.account_id),product:step.option,rate:step.annual_rate.toFixed(2)+"%",yield:percentage(step.effective_annual_yield),share:Math.round(step.share*100)+"%"})))+
+    table("Patterns compared",[["pattern","Pattern"],["home","Money kept at"],["value","Value on "+endless.projection_date+" (LKR)"],["fees","Transfer fees (LKR)"]],endless.compared.map(item=>({pattern:item.name,home:item.home?accountName(item.home):"Each own account",value:item.value===null?"Cannot pay every outflow":amount(item.value),fees:amount(item.transfer_fees)}))):'';
   const goalStatus=goal?.stopping_reason==="goal_achieved_on_final_consolidation"?"Reached only on final consolidation sweep":goal?.achieved?"Target achieved at an event boundary":goal?.stopping_reason==="no_future_events"
     ?"Stopped: no future events can advance the goal":goal?.stopping_reason==="simulation_invalid"
       ?"Stopped: simulation invalid":"Stopped at the 30-year safety horizon";
@@ -292,7 +311,7 @@ export function generateHtmlReport(result,config) {
   const portfolioOutcome=goal
     ? '<div class="equation-panel"><b>Supporting portfolio accounting at the stopping boundary</b><div class="equation"><div><small>Portfolio gross interest (LKR)</small><strong class="positive">'+amount(gross)+'</strong></div><span>−</span><div><small>AIT withheld (LKR)</small><strong class="negative">'+amount(ait)+'</strong></div><span>−</span><div><small>Transfer fees (LKR)</small><strong class="negative">'+amount(fees)+'</strong></div><span>=</span><div class="equation-result"><small>Portfolio net interest (LKR)</small><strong>'+amount(net)+'</strong></div></div><p class="muted">These totals cover the whole portfolio. Portfolio net interest subtracts every transfer fee; the goal metric reflects only the proportional fee share allocated to interest provenance that is newly credited to consolidation. The two values are therefore not interchangeable.</p></div><div class="outcome-grid"><div class="outcome-metric"><small>Capital contributed (LKR)</small><strong>'+amount(totalCapital)+'</strong><p>Opening funds plus scheduled deposits.</p></div><div class="outcome-metric"><small>Pre-withdrawal value at stop (LKR)</small><strong>'+amount(preWithdrawalValue)+'</strong><p>Aggregate capital and return before deducting paid outflows.</p></div></div>'
     : '<div class="equation-panel"><b>Net interest reconciliation</b><div class="equation"><div><small>Gross interest (LKR)</small><strong class="positive">'+amount(gross)+'</strong></div><span>−</span><div><small>AIT withheld (LKR)</small><strong class="negative">'+amount(ait)+'</strong></div><span>−</span><div><small>Transfer fees (LKR)</small><strong class="negative">'+amount(fees)+'</strong></div><span>=</span><div class="equation-result"><small>Net interest (LKR)</small><strong>'+amount(net)+'</strong></div></div><p class="muted">Net interest = gross interest − AIT − transfer fees. AIT is withheld from interest; transfer fees are deducted from cash.</p></div><div class="outcome-grid"><div class="outcome-metric"><small>Total capital contributed (LKR)</small><strong>'+amount(totalCapital)+'</strong><p>Opening funds plus scheduled deposits.</p></div><div class="outcome-metric"><small>Pre-withdrawal value (LKR)</small><strong>'+amount(preWithdrawalValue)+'</strong><p>Capital and return before deducting paid outflows.</p></div><div class="outcome-metric"><small>Outflows paid (LKR)</small><strong>'+amount(outflowsPaid)+'</strong><p>Cash requirements settled during the simulation.</p></div><div class="outcome-metric"><small>Closing assets (LKR)</small><strong>'+amount(closingAssets)+'</strong><p>Cash remaining across all accounts.</p></div><div class="outcome-metric"><small>Outstanding liabilities (LKR)</small><strong>'+amount(outstandingLiabilities)+'</strong><p>Unpaid outflows carried beyond the simulation boundary.</p></div><div class="outcome-metric"><small>Closing net worth (LKR)</small><strong>'+amount(closingNetWorth)+'</strong><p>Closing assets less outstanding liabilities.</p></div><div class="outcome-metric"><small>Net return on contributed capital</small><strong>'+yieldPct.toFixed(3)+'%</strong><p>Net interest divided by total contributed capital.</p></div><div class="outcome-metric"><small>Annualised money-weighted return</small><strong>'+(xirrValue===null?"N/A":xirrValue.toFixed(3)+"% p.a.")+'</strong><p>XIRR accounts for the timing of deposits and withdrawals.</p></div></div>';
-  const outcome=goalPanel+goalSearch+goalTimeline+portfolioOutcome+warning+'<p class="muted">Bank rates and fees are research inputs, not bank confirmations. Review dates are shown when recorded; otherwise the catalogue marks them as not recorded.</p>';
+  const outcome=balanceGoalPanel+endlessPanel+goalPanel+goalSearch+goalTimeline+portfolioOutcome+warning+'<p class="muted">Bank rates and fees are research inputs, not bank confirmations. Review dates are shown when recorded; otherwise the catalogue marks them as not recorded.</p>';
   const flowTotals=new Map();
   const flowStyles={
     "Inflow (Deposits)":"#82aaff",

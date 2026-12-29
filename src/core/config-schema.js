@@ -13,15 +13,30 @@ export function validateConfigurationShape(x){
  const mode=x.simulation?.mode??"scoped";
  if(x.simulation!==undefined){
   if(!obj(x.simulation))bad("simulation","must be an object");
-  Object.keys(x.simulation).forEach(k=>{if(!["mode","goal"].includes(k))bad("simulation."+k,"unknown property")});
-  if(mode!=="scoped")bad("simulation.mode","goal mode is under development; use scoped date-range mode");
-  if(x.simulation.goal!==undefined)bad("simulation.goal","not available while goal mode is under development");
+  Object.keys(x.simulation).forEach(k=>{if(!["mode","goal","continuous"].includes(k))bad("simulation."+k,"unknown property")});
+  if(!["scoped","goal","continuous"].includes(mode))bad("simulation.mode","must be scoped, goal or continuous");
+  for(const k of ["goal","continuous"])if(x.simulation[k]!==undefined&&mode!==k)bad("simulation."+k,"only available in "+k+" mode");
+  if(mode==="goal"){
+   const goal=x.simulation.goal;
+   if(!obj(goal))bad("simulation.goal","required object in goal mode");
+   Object.keys(goal).forEach(k=>{if(!["metric","target"].includes(k))bad("simulation.goal."+k,"unknown property")});
+   if(goal.metric!==undefined&&goal.metric!=="account_balance")bad("simulation.goal.metric","must be account_balance");
+   if(typeof goal.target!=="number"||!Number.isFinite(goal.target)||goal.target<=0)bad("simulation.goal.target","must be greater than zero");
+  }
+  if(mode==="continuous"&&x.simulation.continuous!==undefined){
+   const plan=x.simulation.continuous;
+   if(!obj(plan))bad("simulation.continuous","must be an object");
+   Object.keys(plan).forEach(k=>{if(!["pattern","projection"].includes(k))bad("simulation.continuous."+k,"unknown property")});
+   if(plan.pattern!==undefined&&!["auto","maturity_roll","payout_reinvest","build_up"].includes(plan.pattern))bad("simulation.continuous.pattern","must be auto, maturity_roll, payout_reinvest or build_up");
+   if(plan.projection!==undefined&&!/^([1-9]|[12][0-9]|30)y$/.test(plan.projection))bad("simulation.continuous.projection","must be 1y to 30y");
+  }
  }
  if(!obj(x.investment))bad("investment","required object");
  Object.keys(x.investment).forEach(k=>{if(!["start_date","end_date"].includes(k))bad("investment."+k,"unknown property")});
  if(x.investment.start_date===undefined)bad("investment.start_date","required");
  date(x.investment.start_date,"investment.start_date");
- if(x.investment.end_date===undefined)bad("investment.end_date","required for scoped date-range mode");else date(x.investment.end_date,"investment.end_date");
+ if(mode!=="scoped"){if(x.investment.end_date!==undefined)bad("investment.end_date","only used in scoped date-range mode")}
+ else if(x.investment.end_date===undefined)bad("investment.end_date","required for scoped date-range mode");else date(x.investment.end_date,"investment.end_date");
  if(!obj(x.accounts)||!Object.keys(x.accounts).length)bad("accounts","must be a non-empty object");
  for(const [id,a] of Object.entries(x.accounts)){const p="accounts."+id;if(!id.trim()||!obj(a))bad(p,"invalid account object");Object.keys(a).forEach(k=>{if(!["bank_id","label","balance","supports_efd","efd_only"].includes(k))bad(p+"."+k,"unknown property")});if(typeof a.bank_id!=="string"||!a.bank_id.trim())bad(p+".bank_id","required non-empty string");if(a.label!==undefined&&typeof a.label!=="string")bad(p+".label","must be a string");if(a.balance!==undefined&&(typeof a.balance!=="number"||!Number.isFinite(a.balance)||a.balance<0))bad(p+".balance","must be finite and non-negative");if(a.supports_efd!==undefined&&typeof a.supports_efd!=="boolean")bad(p+".supports_efd","must be boolean");if(a.efd_only!==undefined&&typeof a.efd_only!=="boolean")bad(p+".efd_only","must be boolean");if(a.efd_only===true&&a.supports_efd===false)bad(p+".efd_only","requires supports_efd to be true")}
  if(x.consolidation_account_id!==undefined&&typeof x.consolidation_account_id!=="string")bad("consolidation_account_id","must be an account ID");

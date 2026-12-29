@@ -226,7 +226,89 @@
                   "required": [
                     "goal"
                   ]
+                },
+                {
+                  "required": [
+                    "continuous"
+                  ]
                 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "simulation": {
+            "properties": {
+              "mode": {
+                "const": "goal"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          }
+        },
+        "required": [
+          "simulation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "investment": {
+            "not": {
+              "required": [
+                "end_date"
+              ]
+            }
+          },
+          "simulation": {
+            "required": [
+              "goal"
+            ],
+            "not": {
+              "required": [
+                "continuous"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "simulation": {
+            "properties": {
+              "mode": {
+                "const": "continuous"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          }
+        },
+        "required": [
+          "simulation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "investment": {
+            "not": {
+              "required": [
+                "end_date"
+              ]
+            }
+          },
+          "simulation": {
+            "not": {
+              "required": [
+                "goal"
               ]
             }
           }
@@ -605,8 +687,60 @@
         "mode": {
           "type": "string",
           "enum": [
-            "scoped"
-          ]
+            "scoped",
+            "goal",
+            "continuous"
+          ],
+          "description": "scoped: fixed date range. goal: earliest date the consolidation account holds a target. continuous: best repeating pattern with no end date."
+        },
+        "goal": {
+          "$ref": "#/$defs/goal"
+        },
+        "continuous": {
+          "$ref": "#/$defs/continuous"
+        }
+      }
+    },
+    "goal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "target"
+      ],
+      "properties": {
+        "metric": {
+          "type": "string",
+          "enum": [
+            "account_balance"
+          ],
+          "default": "account_balance"
+        },
+        "target": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Balance the consolidation account must hold, in LKR."
+        }
+      }
+    },
+    "continuous": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pattern": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "maturity_roll",
+            "payout_reinvest",
+            "build_up"
+          ],
+          "default": "auto"
+        },
+        "projection": {
+          "type": "string",
+          "pattern": "^([1-9]|[12][0-9]|30)y$",
+          "default": "10y",
+          "description": "How far ahead values are shown. It does not end the plan."
         }
       }
     }

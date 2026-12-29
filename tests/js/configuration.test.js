@@ -102,11 +102,23 @@ test("configuration exposes default and configured Greedy tenor policies",()=>{
   assert.deepEqual(validateConfiguration({...base,greedy_settings:{tenor_tiebreaker:"longest",plan_tenor_tiebreaker:"shortest"}},context).greedy_settings,{tenor_tiebreaker:"longest",plan_tenor_tiebreaker:"shortest"});
 });
 
-test("goal mode is blocked by the public configuration validator while under development", () => {
+test("goal and continuous modes supply their own dates and default to the full comparison", () => {
   const options = [new FDOption({ label: "standard", period_str: "1m", annual_rate: 8, bank_id: "BANK_A" })];
-  assert.throws(() => validateConfiguration({ simulation: { mode: "goal", goal: { metric: "consolidation_net_interest", target: 25000 } }, investment: { start_date: "2026-01-31" }, accounts: { main: { bank_id: "BANK_A", balance: 50000 } } }, {
-    bankRegistry: { BANK_A: { name: "Bank A" } }, bankKeyById: { BANK_A: "bank_a" }, options
-  }), /goal mode is under development/);
+  const configure = simulation => validateConfiguration({
+    simulation, investment: { start_date: "2026-01-31" }, accounts: { main: { bank_id: "BANK_A", balance: 50000 } },
+    inflows: [{ name: "Salary", amount: 1000, account_id: "main", interval: "1y" }]
+  }, { bankRegistry: { BANK_A: { name: "Bank A" } }, bankKeyById: { BANK_A: "bank_a" }, options });
+
+  const goal = configure({ mode: "goal", goal: { target: 60000 } });
+  assert.deepEqual(goal.simulation, { mode: "goal", goal: { metric: "account_balance", target: 60000 } });
+  assert.equal(goal.end.toISOString().slice(0, 10), "2056-01-31");
+  assert.equal(goal.inflow_summaries[0].occurrences, 30);
+  assert.equal(goal.strategy, "gaml");
+  assert.equal(goal.gaml_settings.time_limit_ms, 30000);
+
+  const continuous = configure({ mode: "continuous", continuous: { projection: "5y" } });
+  assert.deepEqual(continuous.simulation, { mode: "continuous", goal: null, continuous: { pattern: "auto", projection: "5y" } });
+  assert.equal(continuous.end.toISOString().slice(0, 10), "2031-01-31");
 });
 
 test("legacy configuration normalizes as scoped and retains explicit dates", () => {

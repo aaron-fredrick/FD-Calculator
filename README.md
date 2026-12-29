@@ -1,6 +1,6 @@
 # FD Cal
 
-FD Cal is a fixed-deposit portfolio simulator for Sri Lankan bank products. It models deposit eligibility, interest, AIT withholding, transfer fees, cash flows and maturity events to compare investment strategies over a selected planning horizon.
+FD Cal is a fixed-deposit portfolio simulator for Sri Lankan bank products. It models deposit eligibility, interest, AIT withholding, transfer fees, cash flows and maturity events to compare investment strategies over a selected planning horizon, towards a savings goal, or with no end date.
 
 **Live application:** [FD Cal web app](https://aaron-fredrick.github.io/FD-Calculator/web/)  
 **Documentation:** [Project and strategy documentation](https://aaron-fredrick.github.io/FD-Calculator/docs/)  

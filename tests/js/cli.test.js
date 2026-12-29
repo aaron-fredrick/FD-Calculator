@@ -144,3 +144,19 @@ test("GSS CLI runs with configured and command-line recursion thresholds",async(
   assert.match(html,/Portfolio outcome/);
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test("CLI runs goal and continuous configurations",async()=>{
+ for(const [simulation,heading] of [[{mode:"goal",goal:{target:520000}},/GOAL OUTCOME/],[{mode:"continuous",continuous:{projection:"2y"}},/CONTINUOUS PLAN/]]){
+  const dir=await mkdtemp(join(tmpdir(),"fdcal-cli-planned-")),configPath=join(dir,"scenario.json"),reportPath=join(dir,"report.html");
+  try{
+   await writeFile(configPath,JSON.stringify({
+    strategy:"gss",simulation,options_file:join(root,"data/fd_options/fd_options.csv"),report_output_file:reportPath,
+    investment:{start_date:"2027-01-04"},accounts:{main:{bank_id:"LK_COMMERCIAL_BANK_OF_CEYLON",balance:500000}}
+   }));
+   const run=spawnSync(process.execPath,[join(root,"src/cli/fd-cal.js"),"--config",configPath],{cwd:root,encoding:"utf8",timeout:30000});
+   assert.equal(run.status,0,run.stderr);
+   assert.match(run.stdout,heading);
+   assert.match(await readFile(reportPath,"utf8"),/Goal reached|Best repeating pattern/);
+  }finally{await rm(dir,{recursive:true,force:true});}
+ }
+});

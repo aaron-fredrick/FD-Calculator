@@ -17,13 +17,15 @@ The supported strategies optimise the selected start and end dates. Their curren
 
 - [Scoped Range benchmark](/strategies/benchmarks#scoped-range) — measured net-interest response to horizon, capital, account/bank diversity, inflows and eFD eligibility.
 
-## Goal
+## Savings goal
 
-**Status: Under development — no benchmark data available yet.**
+- [Savings goal](/strategies/goal-achievement) — finds the earliest date one account can hold a target amount.
 
-Goal mode is disabled and is not currently user-selectable. The intended first Goal optimiser is Absolute R; the other three strategies remain Scoped Range only.
+## Ongoing growth
 
-- [Goal-mode rework plan](/strategies/goal-mode-rework-plan) — architecture, implementation phases and release gates.
+- [Ongoing growth](/strategies/continuous-growth) — finds the most profitable deposit pattern to repeat, with no end date.
+
+No benchmark data is published for these two modes yet.
 
 ## Architecture
 

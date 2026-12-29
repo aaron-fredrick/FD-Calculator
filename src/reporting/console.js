@@ -1,4 +1,5 @@
 import { xirr } from "./xirr.js";
+import { continuousNote, goalConfidence, percentage } from "./planned-modes.js";
 
 const W=132;
 const RESET="\x1b[0m",BOLD="\x1b[1m",DIM="\x1b[2m";
@@ -67,7 +68,12 @@ export function formatSimulation(result,config,configPath,optionsPath,{color:use
  out.push("  Starting funds: "+money(start)+" LKR | Scheduled new money: "+money(inflows)+" LKR | Total planned capital: "+money(start+inflows)+" LKR");
  if(showEventTimeline)out.push(timelineText(result,useColor));
  if(result.decision_log?.length){} // The legacy decision log is opt-in; CLI disables it by default.
- if(result.goal_outcome){
+ if(result.goal_outcome?.metric==="account_balance"){
+  const g=result.goal_outcome,account=config.accounts.find(a=>a.id===g.account_id);
+  out.push("",line("="),"  GOAL OUTCOME  [balance in "+(account?.label||g.account_id)+"]",line("-"));
+  out.push(summaryLine("Goal Target",money(g.target)+" LKR",C.booking,useColor),summaryLine("Balance on Goal Date",money(g.actual)+" LKR",C.cash,useColor),summaryLine("Goal Date",g.achievement_date,C.date,useColor),summaryLine("Days to Goal",String(g.elapsed_days),C.date,useColor),summaryLine("Fastest Plan",g.planned_by,C.booking,useColor));
+  out.push("  "+goalConfidence(g));
+ }else if(result.goal_outcome){
   const g=result.goal_outcome;
   out.push("",line("="),"  GOAL OUTCOME  [consolidation net interest]",line("-"));
   out.push(summaryLine("Goal Target",money(g.target)+" LKR",C.booking,useColor));
@@ -84,6 +90,13 @@ export function formatSimulation(result,config,configPath,optionsPath,{color:use
   }
  }
   out.push("",line("="),"  GRAND SUMMARY  ["+result.strategy_name+"]",line("-"));
+ if(result.continuous_outcome){
+  const o=result.continuous_outcome,label=id=>config.accounts.find(a=>a.id===id)?.label||id;
+  out.push("","  CONTINUOUS PLAN",line("-"),summaryLine("Best Pattern",o.pattern_name,C.booking,useColor),summaryLine("Money Kept At",o.home_account_id?label(o.home_account_id):"Each own account",C.idle,useColor),summaryLine("Yearly Return",percentage(o.annual_return)+" after tax and fees",C.maturity,useColor),"  Repeat:");
+  for(const s of o.steps)out.push("    - "+label(s.account_id)+": "+s.option+" @ "+s.annual_rate.toFixed(2)+"% ("+percentage(s.effective_annual_yield)+" a year when repeated, "+Math.round(s.share*100)+"% of invested money)");
+  out.push("  Value if you keep going:");for(const c of o.checkpoints)out.push("    - "+c.date+": "+money(c.value)+" LKR");
+  out.push("  "+continuousNote(o));
+ }
  const totalRet=result.total_principal>0?result.total_interest/result.total_principal*100:0,netRet=result.total_principal>0?result.net_interest_after_ait/result.total_principal*100:0,annual=xirr(result);
  out.push(summaryLine("Total Capital",money(result.total_principal)+" LKR",C.inflow,useColor),summaryLine("Gross Interest",money(result.total_interest)+" LKR",C.maturity,useColor),summaryLine("Transfer Fees","-"+money(result.total_transfer_fees)+" LKR",C.transfer,useColor),summaryLine(result.ait_enabled?"AIT ("+(result.ait_rate*100).toFixed(0)+"% of interest)":"AIT (disabled)","-"+money(result.ait_withheld)+" LKR",C.outflow,useColor));
  if(result.total_outflows_due){out.push(summaryLine("Total Outflows",money(result.total_outflows_due)+" LKR",C.outflow,useColor),summaryLine("Outflows Paid",money(result.total_outflows_paid)+" LKR",C.outflow,useColor));if(result.outstanding_outflows?.length){const n=result.outstanding_outflows.reduce((s,x)=>s+Number(x.remaining||0),0);out.push(summaryLine("Outstanding",money(n)+" LKR",C.outflow,useColor));for(const x of result.outstanding_outflows)out.push("    - "+(x.name||"Outflow")+" ["+(x.account_id||"")+"]: "+money(x.remaining)+" LKR ("+(x.payment_policy||"")+")");}}

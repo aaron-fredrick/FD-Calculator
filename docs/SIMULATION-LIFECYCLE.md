@@ -32,6 +32,8 @@ Hypothetical strategy projections may use local copies of financial and event mo
 - Strategies do not create the actual final result or final sweep events.
 - Final sweep fees are included in total transfer fees.
 
-## Goal-mode development boundary
+## Goal and continuous planning
 
-Goal-runtime support remains in the internal engine and its direct unit tests while the user-facing mode is disabled. Public configuration validation and the browser do not expose goal mode. The planned future optimiser is Absolute R only; no Goal-specific optimisation branches should be added to Greedy, GSS or Absolute R+.
+Both modes run complete date-range simulations through the same engine. `src/strategies/goal-planner.js` searches for the earliest end date that meets the target, and `src/strategies/continuous-planner.js` compares repeating patterns. When a plan is shown with a different end date, its recorded decisions are replayed through the engine (`src/strategies/decision-replay.js`), so the accounting is always the engine's own.
+
+The engine also keeps an older internal goal runtime that stops on credited net interest. It has direct unit tests, but the app and CLI do not use it.

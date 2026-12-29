@@ -23,7 +23,7 @@ This page describes the main runtime boundaries and responsibilities of the shar
 
 The Node.js CLI and GitHub Pages web application use the same JavaScript calculation engine. Environment-specific work belongs in adapters: core and strategy modules should not depend on the DOM, Node-only APIs or environment-specific file access.
 
-The web application exposes Greedy, GSS and Absolute R+ for scoped date-range simulations. Absolute R remains CLI-only for internal verification and testing. Goal mode is disabled in public configuration.
+The web application exposes Greedy, GSS and Absolute R+ for scoped date-range simulations. Absolute R remains CLI-only for internal verification and testing. Goal and continuous modes run through `src/strategies/plan-simulation.js`.
 
 ## Simulation lifecycle
 
