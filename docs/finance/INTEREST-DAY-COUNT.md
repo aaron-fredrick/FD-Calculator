@@ -34,7 +34,7 @@ The owner confirmed that FD Cal should use the year associated with the accrual 
 Public product references reviewed:
 - [HNB Finance — Fixed Deposits](https://www.hnbfinance.lk/fixed-deposits/) — publishes tenor and monthly/maturity payout choices.
 - [National Savings Bank — Fixed Deposit](https://www.nsb.lk/product/ordinary-term/fixed-deposit/) — publishes available tenors and monthly/maturity interest payout.
-- [Commercial Bank — Fixed Deposit Key Facts Document](https://www.combank.lk/downloads/file/206/fixed-deposits) — publishes product terms and payout choices.
+- [Commercial Bank — Rates and tariffs](https://www.combank.lk/rates-tariff) — publishes annual rates by term and payout choice.
 
 These references do not specify enough detail to assert that their underlying calculations match FD Cal's start-year denominator. Users should verify the applicable day-count, compounding, rounding and early-withdrawal terms with the relevant bank.
 

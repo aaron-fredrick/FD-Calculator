@@ -113,7 +113,7 @@ jobs:
           const values = category => [...new Set(rows.filter(row => row.category === category).map(row => Number(row.value)))].sort((a, b) => a - b);
           assert.deepEqual(values("horizon_months"), Array.from({ length: 21 }, (_, i) => i * 3));
           assert.deepEqual(values("inflow_monthly_amount_lkr"), Array.from({ length: 21 }, (_, i) => i * 10000));
-          assert.deepEqual(values("outflow_monthly_amount_lkr"), Array.from({ length: 21 }, (_, i) => i * 10000));
+          assert.deepEqual(values("outflow_monthly_amount_lkr"), Array.from({ length: 21 }, (_, i) => i * 3000));
           assert.deepEqual(values("inflow_duration_months"), Array.from({ length: 12 }, (_, i) => i + 1));
           assert.deepEqual(values("outflow_duration_months"), Array.from({ length: 12 }, (_, i) => i + 1));
           for (const row of rows.filter(row => ["inflow_monthly_amount_lkr", "inflow_duration_months", "outflow_monthly_amount_lkr", "outflow_duration_months"].includes(row.category))) {

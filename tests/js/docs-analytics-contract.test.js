@@ -14,6 +14,8 @@ test("documentation analytics is consent-gated and shared across every VitePress
   assert.match(component, /fd-cal:privacy-preferences:v1/);
   assert.match(component, /analytics_storage: 'denied'/);
   assert.match(component, /if \(!allow\) return/);
+  assert.match(component, /dataLayer!\.push\(arguments\)/, "Tag Manager ignores gtag commands pushed as arrays");
+  assert.doesNotMatch(component, /dataLayer!?\.push\(args\)/);
   assert.match(component, /googletagmanager\.com\/gtm\.js/);
   assert.match(component, /clarity\.ms\/tag/);
   assert.match(component, /page_path: window\.location\.pathname/);

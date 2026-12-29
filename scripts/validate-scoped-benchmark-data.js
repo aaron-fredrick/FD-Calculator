@@ -33,7 +33,7 @@ const sequence = (count, step, start = 0) => Array.from({ length: count }, (_, i
 
 assert.deepEqual(values("horizon_months"), sequence(21, 3));
 assert.deepEqual(values("inflow_monthly_amount_lkr"), sequence(21, 10000));
-assert.deepEqual(values("outflow_monthly_amount_lkr"), sequence(21, 10000));
+assert.deepEqual(values("outflow_monthly_amount_lkr"), sequence(21, 3000));
 assert.deepEqual(values("inflow_duration_months"), sequence(12, 1, 1));
 assert.deepEqual(values("outflow_duration_months"), sequence(12, 1, 1));
 
@@ -61,6 +61,13 @@ for (const row of rows.filter(row =>
   assert.ok(Number.isFinite(row.outflow_scheduled_total), "Scheduled outflows must be reported separately.");
 }
 
+for (const category of ["outflow_monthly_amount_lkr", "outflow_duration_months"]) {
+  const sweep = rows.filter(row => row.category === category);
+  assert.ok(sweep.every(row => row.capital === 1500000), category + " must use the larger outflow portfolio.");
+  const affordable = new Set(sweep.filter(row => row.valid).map(row => row.value)).size;
+  assert.ok(affordable * 2 > new Set(sweep.map(row => row.value)).size, category + " must be affordable at most points.");
+}
+
 const searchResultsPath = new URL("../docs/strategies/benchmarks/gaml-search-results.json", import.meta.url);
 const searchResults = JSON.parse(readFileSync(searchResultsPath, "utf8"));
 assert.ok(searchResults && typeof searchResults === "object", "Absolute R+ search results must be valid JSON.");
@@ -72,7 +79,7 @@ assert.deepEqual(searchResults.baseline, {
   max_decisions: 5000
 });
 assert.match(searchResults.start_date, /^\d{4}-\d{2}-\d{2}$/);
-assert.equal(searchResults.scenario.horizon_months, 24);
+assert.equal(searchResults.scenario.horizon_months, 42);
 assert.equal(searchResults.scenario.capital_lkr, 300000);
 assert.equal(searchResults.scenario.accounts, 3);
 assert.ok(Array.isArray(searchResults.scenario.banks));
@@ -113,6 +120,18 @@ for (const row of searchResults.results) {
   } else {
     assert.fail("Unexpected Absolute R+ sweep: " + row.sweep);
   }
+}
+
+assert.deepEqual(searchResults.app_defaults.settings, {
+  beam_width: 256, max_local_branches: 128, max_decisions: 10000, time_limit_ms: 30000
+});
+assert.deepEqual(searchResults.app_defaults.results.map(row => row.value), [12, 24, 36, 48, 60]);
+for (const row of searchResults.app_defaults.results) {
+  assert.ok(row.net_interest >= row.greedy_net_interest - 0.01, "Absolute R+ must not finish below Greedy.");
+}
+for (const sweep of Object.keys(searchSweeps)) {
+  const outcomes = new Set(searchResults.results.filter(row => row.sweep === sweep).map(row => row.net_interest));
+  if (outcomes.size === 1) console.warn("Note: " + sweep + " did not change net interest; consider another scenario.");
 }
 
 console.log("Validated 324 strategy observations, 108 scenarios, 0–60m horizon, four 2-year cash-flow sweeps, and 15 Absolute R+ parameter observations.");

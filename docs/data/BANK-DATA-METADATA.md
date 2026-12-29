@@ -21,4 +21,4 @@ The authoritative metadata index is `data/fd_options/fd_options.csv`. It describ
 
 The loader validates dates and schema versions, exposes normalized metadata through `bankDatasetRegistry`, and keeps the existing `dataset_reviewed_at` freshness behaviour. The metadata merge helper preserves both dates when only the schema version changes.
 
-At introduction, existing bank review/data-change dates remain blank because no bank-by-bank source recheck was completed as part of this schema change. The schema version is recorded as `1`; this is not a claim that the rate data was updated.
+Current dates are recorded per bank in `data/fd_options/fd_options.csv`. A bank with a blank date has not had a recorded source check.

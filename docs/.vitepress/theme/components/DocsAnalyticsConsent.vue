@@ -11,6 +11,7 @@ const visible = ref(false)
 const savedChoice = ref<boolean | null>(null)
 const analytics = ref(false)
 const error = ref('')
+let consentQueueInitialised = false
 let gtmLoaded = false
 let clarityLoaded = false
 let active = false
@@ -30,7 +31,11 @@ function readChoice(): boolean | null {
 function initialiseConsentQueue() {
   const w = window as typeof window & { dataLayer?: unknown[]; gtag?: (...args: unknown[]) => void; clarity?: ((...args: unknown[]) => void) & { q?: unknown[][] } }
   w.dataLayer = w.dataLayer || []
-  w.gtag = w.gtag || function (...args: unknown[]) { w.dataLayer!.push(args) }
+  // Tag Manager only reads gtag commands pushed as an Arguments object; it ignores plain arrays.
+  w.gtag = w.gtag || function () { w.dataLayer!.push(arguments) }
+  if (consentQueueInitialised) return
+  consentQueueInitialised = true
+  w.gtag('js', new Date())
   w.gtag('consent', 'default', {
     analytics_storage: 'denied',
     ad_storage: 'denied',

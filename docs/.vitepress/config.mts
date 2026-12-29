@@ -71,6 +71,8 @@ export default defineConfig({
         text: 'User guide',
         collapsed: false,
         items: [
+          { text: 'Command line', link: '/CLI' },
+          { text: 'Interest day count', link: '/finance/INTEREST-DAY-COUNT' },
           { text: 'Issues and support', link: '/ISSUES' },
         ],
       },
@@ -115,6 +117,7 @@ export default defineConfig({
         items: [
           { text: 'FD option management', link: '/reference/CODEBASE#fd-option-manager' },
           { text: 'Age-based FD eligibility', link: '/reference/fd-eligibility' },
+          { text: 'Bank data rules', link: '/data/BANK-DATA-METADATA' },
           { text: 'Shared modules', link: '/reference/CODEBASE#shared-modules' },
         ],
       },
@@ -123,6 +126,7 @@ export default defineConfig({
         collapsed: true,
         items: [
           { text: 'Contributor guide', link: '/guide/contributing' },
+          { text: 'Testing', link: '/TESTING' },
         ],
       },
     ],
