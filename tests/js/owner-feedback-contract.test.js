@@ -14,11 +14,11 @@ test("Sri Lankan AIT assumption has a stable source-backed version", () => {
   assert.match(AIT_ASSUMPTION.source_url, /^https:\/\/www\.ird\.gov\.lk\//);
 });
 
-test("browser UI cites the AIT source and qualifies the modelling assumption", async () => {
+test("browser UI cites the AIT rules and explains who can stop the deduction", async () => {
   const html = await read("../../src/web/index.html");
-  assert.match(html, /Apply the current 10% AIT modelling assumption/);
-  assert.match(html, /SEC_2025_E_02_E\.pdf/);
-  assert.match(html, /Individual relief or exemptions may apply/);
+  assert.match(html, /Deduct 10% tax \(AIT\) from interest/);
+  assert.match(html, /SEC_2025_E_03_e\.pdf/);
+  assert.match(html, /LKR 1,800,000 a year or less.*self-declaration for every tax year/);
 });
 
 test("privacy and terms pages provide a private contact route", async () => {

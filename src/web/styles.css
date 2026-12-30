@@ -461,3 +461,9 @@ body{background:var(--bg)}
 
 /* Long help text must not squeeze the checkbox beside it. */
 .card .toggles input[type=checkbox]{flex:0 0 16px;width:16px;height:16px;min-height:0}
+
+/* What the plan looked at, and what other banks would change. */
+.plan-scope{max-width:68ch;margin-top:14px;font-size:15px}
+.plan-scope p{margin:0}
+.plan-scope #bank-comparison{margin-top:4px}
+.plan-scope #bank-comparison:empty{display:none}

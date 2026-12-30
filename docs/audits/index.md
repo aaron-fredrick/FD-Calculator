@@ -14,6 +14,7 @@ This index tracks the audit, owner decisions and follow-up implementation separa
 | [Executive summary](EXECUTIVE-SUMMARY.md) | Current finding dispositions, verification status and release readiness |
 | [Implementation plan](IMPLEMENTATION-PLAN.md) | Owner decisions, implementation evidence, acceptance criteria and remaining tasks |
 | [Owner-feedback research](OWNER-FEEDBACK-RESEARCH.md) | Bank product, AIT, transfer-fee, data freshness, search architecture, QA and legal research |
+| [User needs and market](USER-NEEDS-AND-MARKET.md) | Common depositor questions, comparison with other Sri Lankan tools, rate cross-check, app and docs gaps |
 | [Search budget calibration](SEARCH-BUDGET-CALIBRATION.md) | Controlled 5k/10k/20k/unlimited × 15/30/60s comparison |
 | [Interest day-count note](../finance/INTEREST-DAY-COUNT.md) | Retained start-year 365/366 elapsed-day convention |
 | [Bank dataset metadata](../data/BANK-DATA-METADATA.md) | Independent review, economic-update and schema-version dates |

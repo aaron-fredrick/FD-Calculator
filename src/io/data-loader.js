@@ -3,6 +3,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FDOption } from "../core/models.js";
 import { parseCSV } from "./csv.js";
+import { catalogueMinimum } from "../core/catalogue-minimum.js";
 import { validateConfigurationShape } from "../core/config-schema.js";
 import { scenarioBankIds } from "../core/finance-companies.js";
 import { normalizeBankDatasetMetadata } from "./dataset-metadata.js";
@@ -22,21 +23,20 @@ export async function loadFDOptions(indexPath, bankIds) {
     const file = resolve(dirname(indexFile), entry.options_file);
     const products = parseCSV(await read(file), file);
     const key = String(entry.bank_key).trim().toLowerCase();
-    const fallback = ({ commercial: 25000, dfcc: 10000 })[key] ?? 25000;
     let accepted = 0;
     const rejected = [];
 
     for (let rowIndex = 0; rowIndex < products.length; rowIndex++) {
       const row = products[rowIndex];
       const label = String(row.name ?? "").trim();
-      const min = String(row.min_amount ?? "").trim() ? Number(row.min_amount) : fallback;
+      const minimum = catalogueMinimum(row.min_amount), min = minimum.min_amount;
       const rate = Number(row.annual_rate);
       try {
         if (!label || !Number.isFinite(min) || min < 0 || !Number.isFinite(rate)) {
           throw new TypeError("missing label or invalid minimum/rate");
         }
         out.push(new FDOption({
-          label, period_str: row.period, annual_rate: rate, min_amount: min,
+          label, period_str: row.period, annual_rate: rate, ...minimum,
           payout_type: row.payout_type || "cumulative", payout_period_str: row.payout_period || "",
           bank_key: key, bank_id: bankId,
           is_efd: parseBool(row.eFD === "" || row.eFD == null ? "false" : row.eFD, "eFD flag for " + label),

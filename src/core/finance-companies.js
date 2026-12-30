@@ -22,6 +22,13 @@ export function includedFinanceCompanies(raw, bankRegistry, datasetIndex) {
     datasetIndex?.[id] && datasetIndex[id].research_status !== "no_public_rate_verified").sort();
 }
 
+/** Banks with published rates that the scenario does not use. Finance companies stay the user's own choice. */
+export function otherBanks(raw, bankRegistry, datasetIndex) {
+  const own = new Set(Object.values(raw.accounts ?? {}).map(account => String(account?.bank_id ?? "").trim()));
+  return Object.keys(bankRegistry).filter(id => !isFinanceCompany(bankRegistry[id]) && !own.has(id) &&
+    datasetIndex?.[id] && datasetIndex[id].research_status !== "no_public_rate_verified").sort();
+}
+
 /** Every bank whose products a scenario needs. */
 export function scenarioBankIds(raw, bankRegistry, datasetIndex) {
   const own = Object.values(raw?.accounts ?? {}).map(account => String(account?.bank_id ?? "").trim());
@@ -29,20 +36,25 @@ export function scenarioBankIds(raw, bankRegistry, datasetIndex) {
 }
 
 /**
- * The added companies and products worth trying in the fast strategies.
+ * The added institutions and products worth trying in the fast strategies.
  *
- * A product is left out when another added company offers the same term and payout at
- * the same or a better rate with the same or a lower minimum. Every company costs the
- * same to reach, so this can only miss the fee saved by staying at one company. Limits
+ * A product is left out when the added account cannot open it, or when another added
+ * institution with the same transfer fees offers the same term and payout at the same or
+ * a better rate with the same or a lower minimum. This can only miss the fee saved by
+ * staying at one institution. Limits
  * and the exact search still use every product.
  */
 export function shortlistCompanies(input, addedAccountIds = []) {
   const added = new Set(addedAccountIds);
   if (added.size < 2) return input;
-  const companies = new Set(input.accounts.filter(account => added.has(account.id)).map(account => account.bank_identity));
+  const own = input.accounts.filter(account => !added.has(account.id)).map(account => account.bank_identity);
+  const companies = new Map(input.accounts.filter(account => added.has(account.id)).map(account => [account.bank_identity, {
+    account,
+    fees: own.map(bank => [input.fee_config.getFee(bank, account.bank_identity), input.fee_config.getFee(account.bank_identity, bank)]).join("|")
+  }]));
   const groups = new Map();
-  for (const option of input.options.filter(item => companies.has(item.bank_identity))) {
-    const key = [option.period_str, option.payout_type, option.payout_period_str].join("|");
+  for (const option of input.options.filter(item => companies.get(item.bank_identity)?.account.canUseOption(item))) {
+    const key = [companies.get(option.bank_identity).fees, option.period_str, option.payout_type, option.payout_period_str].join("|");
     groups.set(key, [...(groups.get(key) ?? []), option]);
   }
   const kept = new Set();

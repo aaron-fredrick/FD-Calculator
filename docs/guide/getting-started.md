@@ -35,6 +35,8 @@ Read the [strategy guide](/STRATEGIES) before comparing results. Outcomes depend
 
 **Your plan** starts with the answer: the balance you could have, or the date you could reach your goal. Goals without withdrawals are also compared with saving the same money without FDs.
 
+- Below it, the app says **which banks and companies the plan compared**. It then runs the plan again with every other bank that has rates, for up to 10 seconds, and tells you if one would leave you with more. It does not look at finance companies there; you can include those yourself.
+- **Warnings** appear when a minimum deposit is not published, or when one bank or company would hold more than deposit insurance covers.
 - **Your deposits** shows when each deposit opens and matures, coloured by account. Long plans show the first 12.
 - **What to do and when** lists each transfer and deposit by date, with its amount, rate and maturity date.
 - **Full breakdown** lists gross interest, AIT withheld, transfer fees and the other totals.
@@ -45,7 +47,15 @@ Use **Download HTML report** or **Open report** for the full inspection record: 
 
 The report may contain account labels, opening balances, selected deposits and a full event history. Treat it as a private financial document when saving or sharing it. Its catalogue fingerprint identifies the bank/product and fee snapshot used; the generated timestamp comes from the local device clock.
 
+## Tax on interest
+
+Banks and finance companies deduct 10% Advance Income Tax (AIT) from interest. If you are resident in Sri Lanka and your income from all sources is LKR 1,800,000 a year or less, you can give each one a self-declaration so that nothing is deducted. It lasts for one tax year, from 1 April to 31 March, and each joint holder needs their own. Use the [2026/27 form](https://www.ird.gov.lk/en/Downloads/Forms_WHT_AIT/ISD_WHT_02_2026_E.pdf) and read the [Inland Revenue rules](https://www.ird.gov.lk/en/publications/Circulars_Circulars/SEC_2025_E_03_e.pdf) first.
+
+If your declarations are accepted, untick **Deduct 10% tax (AIT) from interest**. FD Cal applies one choice to the whole plan, so it cannot mix accounts with and without tax.
+
 ## Data and assumptions
+
+Where an institution does not publish a minimum deposit, FD Cal assumes LKR 25,000. The plan and the report say so whenever such a deposit is used. If you have less than that, those products are left out.
 
 FD Cal uses its configured bank/product data and financial assumptions. Product annual rates are nominal terms; portfolio-level annualised money-weighted return reflects the timing of deposits and withdrawals. Verify current rates, fees, eligibility and tax treatment with the relevant bank or authority before acting on a result. FD Cal is a planning tool, not financial or tax advice.
 

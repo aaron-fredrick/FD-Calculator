@@ -14,6 +14,7 @@ This index describes the current development branch. Earlier audit reports and i
 | [Executive summary](EXECUTIVE-SUMMARY.md) | Current finding dispositions, residual risks and verification boundaries |
 | [Implementation plan](IMPLEMENTATION-PLAN.md) | Historical remediation plan and current status note |
 | [Owner-feedback research](OWNER-FEEDBACK-RESEARCH.md) | Bank product, AIT, transfer-fee, data freshness, search architecture, QA and legal research |
+| [User needs and market](USER-NEEDS-AND-MARKET.md) | Common depositor questions, comparison with other Sri Lankan tools, rate cross-check, app and docs gaps |
 | [Search budget calibration](SEARCH-BUDGET-CALIBRATION.md) | Controlled search-budget comparisons |
 | [Interest day-count note](../finance/INTEREST-DAY-COUNT.md) | Retained start-year 365/366 elapsed-day convention |
 | [Engine and financial core](ENGINE-CORE.md) | Dates, interest, FD cash flows, simulation lifecycle, balances and results |
