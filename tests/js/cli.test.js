@@ -123,8 +123,8 @@ test("Absolute+ CLI accepts configured and command-line search settings",async()
   await writeFile(configPath,JSON.stringify(config,null,2));
   const run=spawnSync(process.execPath,[join(root,"src/cli/fd-cal.js"),"--config",configPath,"--strategy","absolute-r-plus","--beam-width","4","--max-local-branches","2"],{cwd:root,encoding:"utf8",timeout:30000});
   assert.equal(run.status,0,run.stderr||run.stdout);
-  assert.match(run.stdout,/SEARCH DIAGNOSTICS/);
-  assert.ok(run.stdout.includes("Absolute R+ settings              : beam 4, local width 2, state cap 20"));
+  assert.match(run.stdout,/PLAN QUALITY/);assert.match(run.stdout,/No plan can end with more/);
+  assert.ok(run.stdout.includes("Absolute R+ settings         : beam 4, local width 2, state cap 20"));
   const html=await readFile(reportPath,"utf8");
   assert.match(html,/Portfolio outcome/);
  }finally{await rm(dir,{recursive:true,force:true});}
@@ -143,4 +143,20 @@ test("GSS CLI runs with configured and command-line recursion thresholds",async(
   const html=await readFile(reportPath,"utf8");
   assert.match(html,/Portfolio outcome/);
  }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test("CLI runs goal and continuous configurations",async()=>{
+ for(const [simulation,heading] of [[{mode:"goal",goal:{target:520000}},/GOAL OUTCOME/],[{mode:"continuous",continuous:{projection:"2y"}},/CONTINUOUS PLAN/]]){
+  const dir=await mkdtemp(join(tmpdir(),"fdcal-cli-planned-")),configPath=join(dir,"scenario.json"),reportPath=join(dir,"report.html");
+  try{
+   await writeFile(configPath,JSON.stringify({
+    strategy:"gss",simulation,options_file:join(root,"data/fd_options/fd_options.csv"),report_output_file:reportPath,
+    investment:{start_date:"2027-01-04"},accounts:{main:{bank_id:"LK_COMMERCIAL_BANK_OF_CEYLON",balance:500000}}
+   }));
+   const run=spawnSync(process.execPath,[join(root,"src/cli/fd-cal.js"),"--config",configPath],{cwd:root,encoding:"utf8",timeout:30000});
+   assert.equal(run.status,0,run.stderr);
+   assert.match(run.stdout,heading);
+   assert.match(await readFile(reportPath,"utf8"),/Goal reached|Best repeating pattern/);
+  }finally{await rm(dir,{recursive:true,force:true});}
+ }
 });

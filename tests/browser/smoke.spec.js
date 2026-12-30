@@ -386,3 +386,51 @@ test("an account can be limited to eFDs only, and explains when its bank has non
   await page.locator("#run").click();
   await expect(page.locator("#error")).toContainText("Account “People's Bank account” has no compatible FD products. It is set to eFDs only");
 });
+
+test("a savings goal finds a date, and the scenario survives a reload", async ({ page }) => {
+  const pageErrors = [];
+  page.on("pageerror", error => pageErrors.push(error.message));
+  await page.goto("/web/");
+  await expect(page.locator("#accounts-list .account")).toHaveCount(1);
+  await page.locator("#accounts-list [data-balance]").fill("1000000");
+  await page.locator("#add-inflow").click();
+  await page.locator("#inflows-list [data-amount]").fill("10000");
+  const scopedEnd = await page.locator("#end-date").inputValue();
+  await expect(page.locator("#inflows-list [data-end]")).toHaveValue(scopedEnd);
+
+  await page.locator("#simulation-mode").selectOption("goal");
+  await expect(page.locator("#end-date")).toBeHidden();
+  await expect(page.locator("#accounts-list .account")).toContainText("Goal account");
+  await expect(page.locator("#inflows-list [data-end]")).not.toHaveValue(scopedEnd);
+  await page.locator("#strategy-choice").selectOption("gss");
+  await page.locator("#goal-target").fill("1100000");
+  await page.locator("#run").click();
+  await expect(page.locator("#results")).toBeVisible({ timeout: 40_000 });
+  await expect(page.locator("#result-period")).toContainText("Goal reached on");
+  await expect(page.locator("#metrics")).toContainText("Time to goal");
+
+  await page.reload();
+  await expect(page.locator("#simulation-mode")).toHaveValue("goal");
+  await expect(page.locator("#goal-target")).toHaveValue("1100000");
+  await page.locator("#simulation-mode").selectOption("scoped");
+  await expect(page.locator("#end-date")).toBeVisible();
+  await expect(page.locator("#inflows-list [data-end]")).toHaveValue(await page.locator("#end-date").inputValue());
+  expect(pageErrors).toEqual([]);
+});
+
+test("ongoing growth shows the best repeating pattern", async ({ page }) => {
+  await page.goto("/web/");
+  await expect(page.locator("#accounts-list .account")).toHaveCount(1);
+  await page.locator("#accounts-list [data-balance]").fill("1000000");
+  await page.locator("#simulation-mode").selectOption("continuous");
+  await expect(page.locator("#strategy-choice")).toBeHidden();
+  await expect(page.locator("#continuous-pattern")).toBeVisible();
+  await page.locator("#projection-period").selectOption("5y");
+  await page.locator("#run").click();
+  await expect(page.locator("#results")).toBeVisible({ timeout: 40_000 });
+  await expect(page.locator("#result-period")).toContainText("Repeat:");
+  await expect(page.locator("#metrics")).toContainText("Yearly return");
+  await page.reload();
+  await expect(page.locator("#simulation-mode")).toHaveValue("continuous");
+  await expect(page.locator("#projection-period")).toHaveValue("5y");
+});

@@ -4,7 +4,7 @@ import { Account, FDOption, TransferFeeConfig } from "../src/core/models.js";
 import { addPeriod, formatISODate } from "../src/core/dates.js";
 import { SimulationEngine } from "../src/core/simulation.js";
 import { GreedyStrategy } from "../src/strategies/greedy.js";
-import { AbsolutePlusStrategy } from "../src/strategies/absolute-plus.js";
+import { runRangeSimulation } from "../src/strategies/plan-simulation.js";
 import { GSSStrategy } from "../src/strategies/gss.js";
 
 const START = "2026-11-05";
@@ -105,9 +105,12 @@ function makeOutflows(accountId, end, amount, durationMonths) {
 }
 
 const strategies = [
-  ["Greedy", () => new GreedyStrategy({ ait_enabled: true })],
-  ["Absolute R+", () => new AbsolutePlusStrategy({ ait_enabled: true, beam_width: 96, max_local_branches: 48, max_decisions: 5000 })],
-  ["GSS", () => new GSSStrategy({ ait_enabled: true, small_period_days: 30 })]
+  ["Greedy", input => engine.run(new GreedyStrategy({ ait_enabled: true }), input)],
+  ["Absolute R+", input => runRangeSimulation(input, {
+    compound: false, actual_leap_year: true, ait_enabled: true, ait_rate: 0.1,
+    gaml_settings: { beam_width: 96, max_local_branches: 48, max_decisions: 5000 }
+  })],
+  ["GSS", input => engine.run(new GSSStrategy({ ait_enabled: true, small_period_days: 30 }), input)]
 ];
 const results = [];
 function runCase(category, value, {
@@ -128,11 +131,11 @@ function runCase(category, value, {
     outflow_schedule: makeOutflows(accounts[0].id, end, outflowAmount, outflowDurationMonths),
     fee_config: feeConfig
   };
-  for (const [name, makeStrategy] of strategies) {
+  for (const [name, runStrategy] of strategies) {
     const started = Date.now();
     let result;
     try {
-      result = engine.run(makeStrategy(), input);
+      result = runStrategy(input);
     } catch (error) {
       if (outflowAmount <= 0 || !String(error?.message ?? error).includes("strict outflows")) throw error;
       const duration = Date.now() - started;

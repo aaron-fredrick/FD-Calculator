@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { FDOption, Account, TransferFeeConfig } from "../../src/core/models.js";
 import { SimulationEngine } from "../../src/core/simulation.js";
 import { GreedyStrategy } from "../../src/strategies/greedy.js";
-import { AbsolutePlusStrategy } from "../../src/strategies/absolute-plus.js";
+import { runRangeSimulation } from "../../src/strategies/plan-simulation.js";
 import { GSSStrategy } from "../../src/strategies/gss.js";
 import { runSimulationTask } from "../../src/web/simulation-task.js";
 import { isSimulationRequest } from "../../src/web/simulation-worker-protocol.js";
@@ -271,14 +271,14 @@ test("explicit cancellation rejects once and releases the worker", async () => {
 
 for (const [strategy, makeStrategy] of [
   ["greedy", config => new GreedyStrategy({ compound: config.compound, actual_leap_year: config.actual_leap_year, ait_enabled: config.ait_enabled, ait_rate: config.ait_rate, ...config.greedy_settings })],
-  ["gaml", config => new AbsolutePlusStrategy({ compound: config.compound, actual_leap_year: config.actual_leap_year, ait_enabled: config.ait_enabled, ait_rate: config.ait_rate, ...config.gaml_settings })],
+  ["gaml", null],
   ["gss", config => new GSSStrategy({ compound: config.compound, actual_leap_year: config.actual_leap_year, ait_enabled: config.ait_enabled, ait_rate: config.ait_rate, ...config.gss_settings })]
 ]) {
   test(strategy + " worker task preserves shared-engine result parity", () => {
     const source = config({ strategy });
     const payload = createWorkerPayload(source);
     const workerResult = rehydrateSimulationResult(structuredClone(runSimulationTask(payload)), FDOption);
-    const directResult = new SimulationEngine().run(makeStrategy(source), {
+    const input = {
       options: source.options,
       start: source.start,
       end: source.end,
@@ -289,8 +289,9 @@ for (const [strategy, makeStrategy] of [
       fee_config: source.fee_config,
       consolidation_account_id: source.consolidation_account_id,
       outflow_schedule: source.outflow_schedule
-    });
-    const plain = value => JSON.parse(JSON.stringify(value));
+    };
+    const directResult = makeStrategy ? new SimulationEngine().run(makeStrategy(source), input) : runRangeSimulation(input, source);
+    const plain = value => JSON.parse(JSON.stringify(value, (key, item) => key === "search_ms" ? undefined : item));
     assert.deepEqual(plain(workerResult), plain(directResult));
     for (const metric of ["total_interest", "ait_withheld", "net_interest_after_ait", "total_principal", "total_transfer_fees", "final_value_after_ait"]) {
       assert.equal(workerResult[metric], directResult[metric], strategy + " " + metric + " parity");

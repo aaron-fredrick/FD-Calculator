@@ -7,6 +7,8 @@ import { GreedyStrategy } from "../strategies/greedy.js";
 import { AbsoluteStrategy } from "../strategies/absolute.js";
 import { AbsolutePlusStrategy } from "../strategies/absolute-plus.js";
 import { GSSStrategy } from "../strategies/gss.js";
+import { configurationForReport, isPlannedMode } from "../core/simulation-modes.js";
+import { runPlannedSimulation, runRangeSimulation } from "../strategies/plan-simulation.js";
 import { SimulationEngine } from "../core/simulation.js";
 import { formatSimulation } from "../reporting/console.js";
 import { generateHtmlReport } from "../reporting/html.js";
@@ -44,11 +46,12 @@ async function main() {
   }
 
   const loaded = await loadConfigurationFromFile(cli.config);
-  const requestedStrategy = String(cli.strategy || loaded.raw.strategy || "absolute").trim().toLowerCase();
+  const planned = isPlannedMode(loaded.raw.simulation?.mode);
+  const requestedStrategy = String(cli.strategy || loaded.raw.strategy || (planned ? "gaml" : "absolute")).trim().toLowerCase();
   const selected = ["absolute-r-plus","absolute-plus"].includes(requestedStrategy) ? "gaml" : ["absolute-r","absolute"].includes(requestedStrategy) ? "absolute" : requestedStrategy;
   if (!["greedy", "gaml", "absolute", "gss"].includes(selected)) throw new Error("Unsupported strategy " + selected + "; use greedy, absolute-r-plus, absolute-r or gss.");
 
-  const config = validateConfiguration(loaded.raw, {
+  let config = validateConfiguration(loaded.raw, {
     bankRegistry: loaded.bankRegistry, bankKeyById: loaded.bankKeyById,
     options: loaded.options, today: todayLocal()
   });
@@ -98,16 +101,26 @@ async function main() {
     config.gaml_settings = {
       beam_width: strategy.beam_width,
       max_local_branches: strategy.max_local_branches,
-      max_decisions: strategy.max_decisions
+      max_decisions: strategy.max_decisions,
+      time_limit_ms: strategy.time_limit_ms
     };
   }
 
-  const result = new SimulationEngine().run(strategy, input);
+  const result = planned ? runPlannedSimulation(input, { ...config, strategy: selected })
+    : selected === "gaml" ? runRangeSimulation(input, config) : new SimulationEngine().run(strategy, input);
   if (!result.valid) throw new Error("The selected strategy cannot satisfy one or more strict outflows.");
+  config = configurationForReport(config, result);
   console.log(formatSimulation(result, config, loaded.resolvedConfig, loaded.optionsPath, {
     showEventTimeline: config.show_timeline, showBookingLedger: config.show_ledger
   }));
-  if (result.search_diagnostics) {
+  if (result.range_outcome) {
+    console.log("\nPLAN SEARCH");
+    console.log("Slower beam search used      : " + (result.range_outcome.searched ? "yes" : "no, the plan is already proven or nearly perfect"));
+    console.log("Absolute R+ settings         : beam " + strategy.beam_width +
+      ", local width " + (strategy.max_local_branches ?? "unlimited") +
+      ", state cap " + (strategy.max_decisions ?? "unlimited"));
+  }
+  if (result.search_diagnostics && !planned) {
     const d = result.search_diagnostics;
     console.log("\nSEARCH DIAGNOSTICS");
     console.log("Expanded states              : " + d.expanded_states.toLocaleString("en-US"));
@@ -118,14 +131,10 @@ async function main() {
       console.log("Beam-pruned states           : " + d.beam_pruned.toLocaleString("en-US"));
       console.log("Local-combination pruned     : " + d.local_combination_pruned.toLocaleString("en-US"));
       console.log("Root strategy diversity peak : " + d.root_strategy_peak.toLocaleString("en-US"));
-      console.log("Optimality                   : " + (d.optimality_proven ? "proven" : "not proven"));
-      console.log("Absolute R+ settings              : beam " + strategy.beam_width +
-        ", local width " + (strategy.max_local_branches ?? "unlimited") +
-        ", state cap " + (strategy.max_decisions ?? "unlimited"));
     } else console.log("Optimality                   : proven (exhaustive branch-and-bound)");
   }
 
-  if (result.gss_diagnostics) {
+  if (result.gss_diagnostics && !planned) {
     const d = result.gss_diagnostics;
     console.log("\nGSS DIAGNOSTICS");
     console.log("Candidates considered          : " + d.candidates_considered.toLocaleString("en-US"));

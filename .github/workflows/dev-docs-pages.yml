@@ -14,6 +14,7 @@ on:
       - "data/**"
       - "scripts/strategy-sensitivity.js"
       - "scripts/gaml-sensitivity.js"
+      - "scripts/planning-modes-benchmark.js"
       - "scripts/validate-scoped-benchmark-data.js"
       - "scripts/build-docs-site.sh"
       - ".github/workflows/dev-docs-pages.yml"
@@ -45,6 +46,8 @@ jobs:
       - name: Run the Scoped Range strategy matrix
         shell: bash
         run: set -o pipefail && node scripts/strategy-sensitivity.js | tee scoped-range-benchmark-output.txt
+      - name: Run the savings goal and ongoing growth benchmarks
+        run: node scripts/planning-modes-benchmark.js
       - name: Validate Scoped Range observations
         run: |
           node --input-type=module <<'NODE'
@@ -76,7 +79,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: dev_scoped-range-benchmark-data
-          path: docs/strategies/benchmarks/results.json
+          path: |
+            docs/strategies/benchmarks/results.json
+            docs/strategies/benchmarks/goal-results.json
+            docs/strategies/benchmarks/growth-results.json
           if-no-files-found: error
           retention-days: 1
 
@@ -202,7 +208,7 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --no-tags origin dev
-          if ! git diff --quiet "$SOURCE_SHA" origin/dev -- docs src/core src/strategies src/fd-options src/io src/reporting schema data scripts/strategy-sensitivity.js scripts/gaml-sensitivity.js scripts/validate-scoped-benchmark-data.js scripts/build-docs-site.sh; then
+          if ! git diff --quiet "$SOURCE_SHA" origin/dev -- docs src/core src/strategies src/fd-options src/io src/reporting schema data scripts/strategy-sensitivity.js scripts/gaml-sensitivity.js scripts/planning-modes-benchmark.js scripts/validate-scoped-benchmark-data.js scripts/build-docs-site.sh; then
             echo "::notice::Documentation or benchmark inputs changed while this run was executing; a newer docs run owns publication."
             exit 0
           fi

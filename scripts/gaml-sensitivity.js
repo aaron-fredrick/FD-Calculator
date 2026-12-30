@@ -5,6 +5,7 @@ import { addPeriod, formatISODate } from "../src/core/dates.js";
 import { SimulationEngine } from "../src/core/simulation.js";
 import { GAMLStrategy } from "../src/strategies/gaml.js";
 import { GreedyStrategy } from "../src/strategies/greedy.js";
+import { runRangeSimulation } from "../src/strategies/plan-simulation.js";
 
 const START = "2026-11-05";
 // Long enough for the search limits to change the result. At 24 months every setting tied with Greedy.
@@ -78,7 +79,9 @@ const appDefaultResults = APP_DEFAULT_HORIZONS.map(horizon_months => {
   const scenario = { ...input, end: formatISODate(addPeriod(START, horizon_months + "m")) };
   const greedy = engine.run(new GreedyStrategy({ ait_enabled: true }), scenario);
   const started = performance.now();
-  const result = engine.run(new GAMLStrategy({ ait_enabled: true, ...APP_DEFAULTS }), scenario);
+  const result = runRangeSimulation(scenario, {
+    compound: false, actual_leap_year: true, ait_enabled: true, ait_rate: 0.1, gaml_settings: APP_DEFAULTS
+  });
   const duration_ms = Number((performance.now() - started).toFixed(2));
   if (!result.finalized || !result.valid || !Number.isFinite(result.net_interest_after_ait)) {
     throw new Error("Invalid Absolute R+ result with app defaults at " + horizon_months + " months.");

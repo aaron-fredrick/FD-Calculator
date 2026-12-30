@@ -1,5 +1,7 @@
 # Goal-mode rework plan
 
+> **Replaced on 2026-12-30.** Goal mode is now available, using a different design: ordinary date-range simulations are searched for the earliest end date. See [Savings goal](./goal-achievement.md). This page is kept as history, and its status and plans below no longer apply.
+
 ## Status
 
 **Status: Under development — not user selectable.**

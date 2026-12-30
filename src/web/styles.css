@@ -371,3 +371,6 @@ body{background:var(--bg)}
   row-gap: 10px;
 }
 
+
+/* Fields that do not apply to the chosen kind of plan stay hidden inside grid layouts. */
+#scenario-form label[hidden],#strategy-settings[hidden]{display:none!important}

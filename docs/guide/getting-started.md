@@ -22,10 +22,10 @@ The senior/minor switches add products with bank-published age conditions to the
 
 ## Choose a strategy
 
-The web application exposes **Greedy**, **Absolute R+** and **GSS** for scoped date-range simulations. **Absolute R** is CLI-only. Goal mode is under development and disabled; use the feature-request link beside the unavailable mode to suggest or discuss the planned capability.
+The web application can plan for a fixed end date, a [savings goal](../strategies/goal-achievement.md), or [ongoing growth](../strategies/continuous-growth.md) with no end date. The first two offer **Greedy**, **Absolute R+** and **GSS**; ongoing growth compares repeating patterns. **Absolute R** is CLI-only and works with a fixed end date.
 
 - **Greedy** — fast local decisions; useful as a baseline, but it does not guarantee the best full-horizon result.
-- **Absolute R+** — bounded beam search over multiple promising plans. Search limits trade exploration against runtime; pruning or a decision cap can prevent a global-optimality proof.
+- **Absolute R+** — compares several planning methods and shows how close the result is to the best possible. It searches further only when a noticeable gap is left. This is the best choice for most plans.
 - **GSS** — recursive scoped planning with liquidity-aware SPLIT and CONSOLIDATE evaluation. It is a heuristic, not an exhaustive optimality proof.
 - **Absolute R** — exhaustive branch-and-bound search; CLI only.
 
