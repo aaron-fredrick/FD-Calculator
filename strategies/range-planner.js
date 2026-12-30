@@ -58,10 +58,11 @@ export function rangeLimit({ accounts, options, fee_config, inflows, outflows, e
  * with a limit that no plan can beat. The slower search runs only when that leaves
  * a noticeable gap, so a proven or nearly perfect plan is returned straight away.
  *
+ * @param shortlist the same scenario with fewer products, for every strategy except the exact search
  * @param strategies fast strategies to compare
  * @param search optional function returning a slower strategy for the time left (0 = no limit)
  */
-export function planRange({ input, settings, strategies, search = null, time_limit_ms = 0, clock = () => performance.now() }) {
+export function planRange({ input, shortlist = input, settings, strategies, search = null, time_limit_ms = 0, clock = () => performance.now() }) {
   const startedAt = clock();
   const start = parseISODate(input.start), endDay = daysBetween(start, input.end);
   const goalAccountId = String(input.consolidation_account_id ?? input.inflow_account_id ?? input.accounts[0].id);
@@ -77,19 +78,19 @@ export function planRange({ input, settings, strategies, search = null, time_lim
   const relaxed = rangeLimit({ ...common, inflows, outflows, endDay });
   let limit = relaxed.value;
 
-  const candidates = [...strategies];
+  let exactPlan = null;
   const onePot = !inflows.length && !outflows.length && input.accounts.some(account => account.balance > EPS);
   if (onePot) {
     const exact = options => findExactPlan({ ...common, start, lastDay: endDay, settings, ...options });
-    candidates.unshift(exact().strategy);
+    exactPlan = exact().strategy;
     const gathered = exact({ limit_only: true });
     if (!gathered.canBeat(endDay, relaxed.values)) limit = Math.min(limit, gathered.value);
   }
 
   let best = null, failure = null;
-  const consider = strategy => {
+  const consider = (strategy, scenario = shortlist) => {
     try {
-      const result = new SimulationEngine().run(strategy, input);
+      const result = new SimulationEngine().run(strategy, scenario);
       if (worth(result) > worth(best?.result) + EPS) best = { result, planned_by: strategy.name };
     } catch (error) {
       // Strategies throw when a strict outflow cannot be paid.
@@ -98,9 +99,10 @@ export function planRange({ input, settings, strategies, search = null, time_lim
     }
   };
   const proven = () => worth(best?.result) + PROOF_TOLERANCE >= limit;
-  for (const strategy of candidates) {
-    consider(strategy);
+  if (exactPlan) consider(exactPlan, input);
+  for (const strategy of strategies) {
     if (proven()) break;
+    consider(strategy);
   }
   const remaining = Math.ceil(time_limit_ms - (clock() - startedAt));
   const wide = limit - worth(best?.result) > limit * SEARCH_GAP_SHARE;

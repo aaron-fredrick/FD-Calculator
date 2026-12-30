@@ -1,6 +1,7 @@
 import { Account, FDOption, TransferFeeConfig, AIT_RATE } from "./models.js";
 import { addPeriod, formatISODate, parseISODate, parsePeriod } from "./dates.js";
-import { validateConfigurationShape } from "./config-schema.js?v=gss-settings-2";
+import { validateConfigurationShape } from "./config-schema.js?v=finance-companies-1";
+import { isFinanceCompany } from "./finance-companies.js";
 
 // Goal and continuous modes run many simulations, so they stop after 30 seconds by default.
 const PLANNED_TIME_LIMIT_MS = 30_000;
@@ -144,6 +145,10 @@ export function validateConfiguration(raw, { bankRegistry, bankKeyById, options,
     if (!bankIds.includes(bankId)) bankIds.push(bankId);
   }
 
+  for (const id of raw.finance_companies?.excluded ?? []) {
+    if (!isFinanceCompany(bankRegistry[id])) throw new RangeError(`finance_companies.excluded references unknown finance company ${id}.`);
+  }
+
   const consolidationAccountId = String(raw.consolidation_account_id ?? accounts[0].id).trim();
   if (!accountIds.has(consolidationAccountId)) throw new RangeError("consolidation_account_id must reference a configured account.");
   if (!Array.isArray(options) || options.length === 0) throw new TypeError("At least one FD option must be loaded.");
@@ -156,6 +161,19 @@ export function validateConfiguration(raw, { bankRegistry, bankKeyById, options,
   for (const account of accounts) {
     const eligible = eligibleOptions.some(option => (!option.bank_identity || option.bank_identity === account.bank_identity) && account.canUseOption(option));
     if (!eligible) throw new RangeError(`Account ${account.id} has no compatible FD products.${account.efd_only ? " It is set to eFDs only, but no eFD at its bank matches the selected product filters." : ""}`);
+  }
+
+  // Added after the depositor's own accounts, so they can never receive cash flows or be the main account.
+  const companyAccountIds = [];
+  if (raw.finance_companies?.include === true) {
+    const excluded = new Set(raw.finance_companies.excluded ?? []);
+    for (const bankId of [...new Set(eligibleOptions.map(option => option.bank_id))].sort()) {
+      if (!isFinanceCompany(bankRegistry[bankId]) || excluded.has(bankId) || bankIds.includes(bankId)) continue;
+      let id = bankId;
+      while (accountIds.has(id)) id += "_COMPANY";
+      accounts.push(new Account({ id, bank_id: bankId, bank_key: bankKeyById[bankId], label: bankRegistry[bankId].name, balance: 0 }));
+      bankIds.push(bankId); companyAccountIds.push(id);
+    }
   }
 
   const inflows = buildCashSchedule(raw.inflows ?? [], "inflow", { start, end, accountIds, today });
@@ -223,6 +241,7 @@ export function validateConfiguration(raw, { bankRegistry, bankKeyById, options,
     small_period_days: positiveInteger(gssRaw.small_period_days, "gss_settings.small_period_days", 30)
   };
   return {
+    finance_company_account_ids: companyAccountIds,
     start, end, simulation: { mode: simulationMode, goal, ...(continuous ? { continuous } : {}) }, accounts, accountIds, bankIds, options: eligibleOptions, fd_eligibility: { include_senior: fdEligibility.include_senior === true, include_minor: fdEligibility.include_minor === true }, consolidation_account_id: consolidationAccountId,
     inflow_schedule: inflows.schedule, inflow_summaries: inflows.summaries,
     outflow_schedule: outflows.schedule, outflow_summaries: outflows.summaries,

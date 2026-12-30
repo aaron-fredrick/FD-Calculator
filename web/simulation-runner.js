@@ -67,6 +67,7 @@ export function createWorkerPayload(config) {
     simulation: plain(config.simulation),
     options: config.options.map(option => plain(option)),
     accounts: config.accounts.map(account => plain(account)),
+    finance_company_account_ids: plain(config.finance_company_account_ids ?? []),
     inflow_schedule: plain(config.inflow_schedule),
     outflow_schedule: plain(config.outflow_schedule),
     fee_config: plain(config.fee_config),

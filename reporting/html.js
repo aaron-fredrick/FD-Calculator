@@ -234,7 +234,7 @@ export function generateHtmlReport(result,config) {
   for(const a of Object.values(result.accounts||{})){
     const bankId=a.bank_id||a.bank_key||"Bank";
     const bank=bankNamesFromConfig(config)[bankId]||String(bankId).replace(/^LK_/,"").replaceAll("_"," ").replace(/\b\w/g,c=>c.toUpperCase());
-    accountDisplay[a.id]=(a.label||a.id)+" · "+bank;
+    accountDisplay[a.id]=a.label===bank?bank:(a.label||a.id)+" · "+bank;
   }
   const configured=Array.isArray(config.accounts)?config.accounts:Object.values(config.accounts||{});
   const openingBalances=Object.fromEntries(configured.map(a=>[a.id,Number(a.balance||0)]));
