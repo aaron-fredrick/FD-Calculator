@@ -2,9 +2,10 @@
 
 :root {
   color-scheme: light;
-  --vp-c-brand-1: var(--fd-color-accent);
-  --vp-c-brand-2: var(--fd-color-accent-hover);
-  --vp-c-brand-3: var(--fd-color-accent-strong);
+  /* The light accent from tokens.css. Those values need data-theme, which the docs do not set. */
+  --vp-c-brand-1: #1c6596;
+  --vp-c-brand-2: #154f77;
+  --vp-c-brand-3: #1c6596;
   --vp-c-brand-soft: rgba(86, 180, 233, 0.14);
   --vp-font-family-base: var(--fd-font-sans);
   --vp-font-family-mono: var(--fd-font-mono);
@@ -13,6 +14,9 @@
 
 .dark {
   color-scheme: dark;
+  --vp-c-brand-1: var(--fd-color-accent);
+  --vp-c-brand-2: var(--fd-color-accent-hover);
+  --vp-c-brand-3: var(--fd-color-accent-strong);
   --vp-c-bg: var(--fd-color-bg);
   --vp-c-bg-alt: var(--fd-color-panel);
   --vp-c-bg-elv: var(--fd-color-panel-raised);

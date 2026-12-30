@@ -201,6 +201,6 @@ watch(() => route.path, () => trackPageView())
 .docs-privacy-error { color: var(--vp-c-danger-1) !important; }
 .docs-privacy-toggle { display: flex; align-items: center; gap: 9px; padding: 0 16px; }
 .docs-privacy-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 0 16px; }
-.docs-privacy-actions button:last-child { border-bottom-color: var(--vp-c-brand-1); background: var(--vp-c-brand-1); color: white; }
+.docs-privacy-actions button:last-child { border-bottom-color: var(--vp-c-brand-1); background: var(--vp-c-brand-1); color: var(--vp-c-bg); }
 @media (max-width: 640px) { .docs-privacy-controls { right: 10px; bottom: 10px; } .docs-privacy-panel { width: calc(100vw - 20px); } }
 </style>
