@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-28T09:38:02.218Z",
+  "generated_at": "2026-12-30T04:53:20.475Z",
   "start_date": "2026-11-05",
   "scenario": {
     "horizon_months": 42,
@@ -24,18 +24,18 @@
     "warmup_runs": 1,
     "measured_runs": 7,
     "durations_ms": [
-      135141.59,
-      195691.35,
-      168854.75,
-      151281.85,
-      183050.08,
-      135925.56,
-      142437.14
+      32866.57,
+      31085.93,
+      27010.85,
+      25237.27,
+      28962.56,
+      33664.85,
+      26116.17
     ],
-    "median_ms": 151281.85,
-    "p95_ms": 195691.35,
-    "min_ms": 135141.59,
-    "max_ms": 195691.35,
+    "median_ms": 28962.56,
+    "p95_ms": 33664.85,
+    "min_ms": 25237.27,
+    "max_ms": 33664.85,
     "financial_result_stable": true
   },
   "app_defaults": {
@@ -49,52 +49,52 @@
       {
         "sweep": "app_defaults",
         "value": 12,
-        "net_interest": 29726.56,
+        "net_interest": 29775.4,
         "greedy_net_interest": 29726.56,
-        "expanded_states": 2655,
+        "expanded_states": 0,
         "stop_reason": null,
         "optimality_proven": false,
-        "duration_ms": 14866.08
+        "duration_ms": 581.2
       },
       {
         "sweep": "app_defaults",
         "value": 24,
-        "net_interest": 64231.34,
+        "net_interest": 65954.85,
         "greedy_net_interest": 64231.34,
-        "expanded_states": 1211,
-        "stop_reason": "time_limit",
+        "expanded_states": 0,
+        "stop_reason": null,
         "optimality_proven": false,
-        "duration_ms": 30260.4
+        "duration_ms": 705.23
       },
       {
         "sweep": "app_defaults",
         "value": 36,
-        "net_interest": 102031.4,
+        "net_interest": 103840.75,
         "greedy_net_interest": 98081.87,
-        "expanded_states": 872,
-        "stop_reason": "time_limit",
+        "expanded_states": 0,
+        "stop_reason": null,
         "optimality_proven": false,
-        "duration_ms": 30230.22
+        "duration_ms": 655.36
       },
       {
         "sweep": "app_defaults",
         "value": 48,
-        "net_interest": 132286.35,
+        "net_interest": 146684.85,
         "greedy_net_interest": 132286.35,
-        "expanded_states": 621,
-        "stop_reason": "time_limit",
+        "expanded_states": 0,
+        "stop_reason": null,
         "optimality_proven": false,
-        "duration_ms": 30187.67
+        "duration_ms": 1093.91
       },
       {
         "sweep": "app_defaults",
         "value": 60,
-        "net_interest": 178860.21,
+        "net_interest": 192838.21,
         "greedy_net_interest": 178860.21,
-        "expanded_states": 480,
-        "stop_reason": "time_limit",
+        "expanded_states": 0,
+        "stop_reason": null,
         "optimality_proven": false,
-        "duration_ms": 30163.87
+        "duration_ms": 605.73
       }
     ]
   },
@@ -111,7 +111,7 @@
       "beam_pruned": 58201,
       "local_combination_pruned": 2754,
       "optimality_proven": false,
-      "duration_ms": 61725.07
+      "duration_ms": 33394.49
     },
     {
       "sweep": "beam_width",
@@ -125,7 +125,7 @@
       "beam_pruned": 116822,
       "local_combination_pruned": 3315,
       "optimality_proven": false,
-      "duration_ms": 119036.1
+      "duration_ms": 64229.81
     },
     {
       "sweep": "beam_width",
@@ -139,7 +139,7 @@
       "beam_pruned": 282994,
       "local_combination_pruned": 6267,
       "optimality_proven": false,
-      "duration_ms": 183659.42
+      "duration_ms": 103910.65
     },
     {
       "sweep": "beam_width",
@@ -153,7 +153,7 @@
       "beam_pruned": 387946,
       "local_combination_pruned": 19112,
       "optimality_proven": false,
-      "duration_ms": 240418.11
+      "duration_ms": 133336.8
     },
     {
       "sweep": "beam_width",
@@ -167,7 +167,7 @@
       "beam_pruned": 399874,
       "local_combination_pruned": 20552,
       "optimality_proven": false,
-      "duration_ms": 256941.39
+      "duration_ms": 131872.39
     },
     {
       "sweep": "local_branch_limit",
@@ -181,7 +181,7 @@
       "beam_pruned": 230764,
       "local_combination_pruned": 64890,
       "optimality_proven": false,
-      "duration_ms": 131634.36
+      "duration_ms": 31121.65
     },
     {
       "sweep": "local_branch_limit",
@@ -195,7 +195,7 @@
       "beam_pruned": 267808,
       "local_combination_pruned": 18391,
       "optimality_proven": false,
-      "duration_ms": 113253.43
+      "duration_ms": 42590.71
     },
     {
       "sweep": "local_branch_limit",
@@ -209,7 +209,7 @@
       "beam_pruned": 282994,
       "local_combination_pruned": 6267,
       "optimality_proven": false,
-      "duration_ms": 103395.28
+      "duration_ms": 42901.02
     },
     {
       "sweep": "local_branch_limit",
@@ -223,7 +223,7 @@
       "beam_pruned": 283510,
       "local_combination_pruned": 10821,
       "optimality_proven": false,
-      "duration_ms": 117690.56
+      "duration_ms": 111460.8
     },
     {
       "sweep": "local_branch_limit",
@@ -237,7 +237,7 @@
       "beam_pruned": 283798,
       "local_combination_pruned": 12549,
       "optimality_proven": false,
-      "duration_ms": 98949.54
+      "duration_ms": 69928.46
     },
     {
       "sweep": "decision_cap",
@@ -251,7 +251,7 @@
       "beam_pruned": 45854,
       "local_combination_pruned": 4968,
       "optimality_proven": false,
-      "duration_ms": 24574.52
+      "duration_ms": 17100.82
     },
     {
       "sweep": "decision_cap",
@@ -265,7 +265,7 @@
       "beam_pruned": 87924,
       "local_combination_pruned": 6267,
       "optimality_proven": false,
-      "duration_ms": 36638.52
+      "duration_ms": 24880.94
     },
     {
       "sweep": "decision_cap",
@@ -279,7 +279,7 @@
       "beam_pruned": 196532,
       "local_combination_pruned": 6267,
       "optimality_proven": false,
-      "duration_ms": 135409.05
+      "duration_ms": 62250.77
     },
     {
       "sweep": "decision_cap",
@@ -293,7 +293,7 @@
       "beam_pruned": 282994,
       "local_combination_pruned": 6267,
       "optimality_proven": false,
-      "duration_ms": 180091.86
+      "duration_ms": 63246.95
     },
     {
       "sweep": "decision_cap",
@@ -307,7 +307,7 @@
       "beam_pruned": 282994,
       "local_combination_pruned": 6267,
       "optimality_proven": false,
-      "duration_ms": 100776.75
+      "duration_ms": 63174.71
     }
   ]
 }

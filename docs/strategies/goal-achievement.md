@@ -69,6 +69,10 @@ The report says which of these applies:
 
 The tests compare dates with an exhaustive search on random small cases. "Proven" ignores gains of a few cents from interest rounding.
 
+## Benchmarks
+
+The [savings goal benchmark](./benchmarks.md#savings-goal) compares how soon each strategy reaches different goals.
+
 ## Limits
 
 - Goals more than 30 years away are reported as not reachable.

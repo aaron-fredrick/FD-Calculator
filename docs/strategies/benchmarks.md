@@ -2,9 +2,73 @@
 
 <script setup>
 import benchmarkResults from './benchmarks/results.json'
+import goalResults from './benchmarks/goal-results.json'
+import growthResults from './benchmarks/growth-results.json'
+
+const goalMetrics = [
+  { key: 'days_to_goal', label: 'Days to reach the goal', format: 'number' },
+  { key: 'days_above_limit', label: 'Days after the earliest possible date', format: 'number' },
+  { key: 'duration_ms', label: 'Runtime (ms)', format: 'number' },
+  { key: 'bookings', label: 'Bookings', format: 'number' }
+]
+const growthMetrics = [
+  { key: 'annual_return_pct', label: 'Yearly return (%)', format: 'percent' },
+  { key: 'projected_value', label: 'Value after 10 years (LKR)', format: 'currency' },
+  { key: 'duration_ms', label: 'Runtime (ms)', format: 'number' },
+  { key: 'bookings', label: 'Bookings', format: 'number' }
+]
+
+// Every sentence with a result is worked out from the published data.
+const byScenario = rows => {
+  const groups = new Map()
+  for (const row of rows) {
+    const key = row.category + '|' + row.value
+    groups.set(key, { ...groups.get(key), [row.strategy]: row })
+  }
+  return [...groups.values()]
+}
+const range = byScenario(benchmarkResults.results).map(group => {
+  const others = [group.Greedy, group.GSS].filter(row => row.valid).map(row => row.net_interest)
+  const best = group['Absolute R+']
+  return { best, only: best.valid && !others.length, gain: others.length ? best.net_interest - Math.max(...others) : null }
+})
+const rangeSummary = {
+  total: range.length,
+  better: range.filter(item => item.gain > 0.5).length,
+  same: range.filter(item => item.gain !== null && Math.abs(item.gain) <= 0.5).length,
+  worse: range.filter(item => item.gain !== null && item.gain < -0.5).length,
+  only: range.filter(item => item.only).length,
+  proven: range.filter(item => item.best.optimality_proven).length
+}
+const goals = byScenario(goalResults.results).map(group => ({
+  best: group['Absolute R+'],
+  saved: Math.min(group.Greedy.days_to_goal, group.GSS.days_to_goal) - group['Absolute R+'].days_to_goal
+}))
+const goalSummary = {
+  total: goals.length,
+  earlier: goals.filter(item => item.saved > 0).length,
+  same: goals.filter(item => item.saved === 0).length,
+  later: goals.filter(item => item.saved < 0).length,
+  mostSaved: Math.max(...goals.map(item => item.saved)),
+  proven: goals.filter(item => item.best.earliest_proven).length,
+  furthest: Math.max(...goals.map(item => item.best.days_above_limit))
+}
+const spread = Math.max(...byScenario(growthResults.results).map(group => {
+  const returns = Object.values(group).map(row => row.annual_return_pct)
+  return Math.max(...returns) - Math.min(...returns)
+}))
+const lowestGrowth = Math.min(...growthResults.results.map(row => row.annual_return_pct))
+const highestGrowth = Math.max(...growthResults.results.map(row => row.annual_return_pct))
+const growthLimit = Math.max(...growthResults.results.map(row => row.fastest_growth_pct))
 </script>
 
-FD Cal keeps its two simulation objectives separate. **Scoped Range** is the supported benchmark area. **Goal** has no published benchmark data yet.
+FD Cal plans for three things, and each has its own benchmark: a [fixed end date](#scoped-range), a [savings goal](#savings-goal) and [ongoing growth](#ongoing-growth).
+
+| Planning for | Result |
+|---|---|
+| Fixed end date | Across {{ rangeSummary.total }} scenarios, Absolute R+ earned more than both Greedy and GSS in {{ rangeSummary.better }}, the same as the better one in {{ rangeSummary.same }} and less in {{ rangeSummary.worse }}. In {{ rangeSummary.only }}, only Absolute R+ could make every payment. |
+| Savings goal | Across {{ goalSummary.total }} scenarios, Absolute R+ was earlier than both in {{ goalSummary.earlier }}, on the same date as the better one in {{ goalSummary.same }} and later in {{ goalSummary.later }}. It saved up to {{ goalSummary.mostSaved }} days. |
+| Ongoing growth | Patterns earned {{ lowestGrowth.toFixed(2) }}% to {{ highestGrowth.toFixed(2) }}% a year. No repeated deposit can earn more than {{ growthLimit.toFixed(2) }}%. |
 
 ## Scoped Range
 
@@ -113,7 +177,7 @@ The one-factor sweeps above do not reveal whether a strategy responds differentl
 
 Net interest is measured after AIT and transfer fees; it excludes principal. The cash-flow studies use a 24-month horizon. Amount sweeps vary the monthly amount over the full horizon; duration sweeps hold the amount at LKR 100,000 and vary the number of consecutive monthly payments from 1 to 12.
 
-For strict outflows, use validity and unpaid-obligation metrics alongside interest. If a strategy throws before a result is available, payment totals remain unmeasured and the scheduled amount is reported separately. Absolute R+ results are proven best only where `optimality_proven` is true in the raw data.
+For strict outflows, use validity and unpaid-obligation metrics alongside interest. If a strategy throws before a result is available, payment totals remain unmeasured and the scheduled amount is reported separately. Absolute R+ was proven best in {{ rangeSummary.proven }} of {{ rangeSummary.total }} scenarios, marked `optimality_proven` in the raw data. For the rest, a better plan may or may not exist.
 
 ## Absolute R+ search-parameter sensitivity
 
@@ -121,13 +185,50 @@ A separate controlled experiment varies the beam width of Absolute R+'s beam sea
 
 ## Reproducibility and limitations
 
-- Run `node scripts/strategy-sensitivity.js` from the repository root to repeat the study.
+- Run `node scripts/strategy-sensitivity.js` from the repository root to repeat the fixed-date study.
+- Run `node scripts/planning-modes-benchmark.js` to repeat the savings goal and ongoing growth studies.
 - The workflow archives the raw output as a GitHub Actions artifact.
 - When Absolute R+ needs its beam search, it uses a 96-state beam, 48 local branches and a 5,000 expanded-state budget, without a time limit, so results are repeatable. The web app's larger limits and 30-second stop are measured separately in the [Absolute R+ reference](./ABSOLUTE-PLUS#app-defaults).
 - Absolute R is CLI-only and exhaustive; it is not included in this web-strategy comparison.
 - Strict outflows test whether the designated account can meet recurring obligations over the 24-month horizon. Duration cases schedule one strict payment per month for the selected 1–12-month period. They are a liquidity-feasibility study, not a full liquidity-preference model.
 - Published bank rates are a dated data snapshot, not guaranteed live offers. Confirm minimum balances, account eligibility, payout conditions and current tariffs with each bank before investing.
 
-## Goal
+## Savings goal
 
-No benchmark data is published for goal plans yet. See [Savings goal](./goal-achievement.md) for how the date is found and what is proven.
+These charts show how many days each strategy needs to reach a target balance. **Fewer days is better.** Money starts evenly split across DFCC, Commercial Bank and NDB, and finishes in the DFCC account. Tax and transfer fees are counted.
+
+Absolute R+ was proven to find the earliest possible date in {{ goalSummary.proven }} of {{ goalSummary.total }} scenarios. In the others it was at most {{ goalSummary.furthest }} days after the first date that could not be ruled out. See [how the date is found](./goal-achievement.md#how-the-date-is-found).
+
+**Goal amount** — starting with LKR 300,000 and no payments in or out.
+
+<BenchmarkChart :rows="goalResults.results" category="goal_target_lkr" x-label="Goal amount (LKR)" :metrics="goalMetrics" />
+
+**Monthly savings** — starting with LKR 300,000 and aiming for LKR 600,000.
+
+<BenchmarkChart :rows="goalResults.results" category="goal_monthly_inflow_lkr" x-label="Monthly inflow (LKR)" :metrics="goalMetrics" />
+
+**Monthly payments out** — starting with LKR 1,500,000 and aiming for LKR 1,700,000.
+
+<BenchmarkChart :rows="goalResults.results" category="goal_monthly_outflow_lkr" x-label="Monthly outflow (LKR)" :metrics="goalMetrics" />
+
+Runs use the web app's search limits, including its 30-second limit, so slower computers can get later dates. Full data: [goal-results.json](./benchmarks/goal-results.json).
+
+## Ongoing growth
+
+These charts compare the four [repeating patterns](./continuous-growth.md#patterns) over a 10-year projection. **A higher yearly return is better.** Money starts evenly split across the same three banks.
+
+With these banks and rates, the patterns finish within {{ spread.toFixed(3) }} percentage points of each other. Where lines overlap, the patterns did equally well. Other rates or minimum deposits can give a clearer winner, so the app compares every pattern by default.
+
+**Starting capital** — no payments in or out.
+
+<BenchmarkChart :rows="growthResults.results" category="growth_capital_lkr" x-label="Starting capital (LKR)" :metrics="growthMetrics" />
+
+**Monthly savings** — starting with LKR 300,000.
+
+<BenchmarkChart :rows="growthResults.results" category="growth_monthly_inflow_lkr" x-label="Monthly inflow (LKR)" :metrics="growthMetrics" />
+
+**Monthly payments out** — starting with LKR 1,500,000.
+
+<BenchmarkChart :rows="growthResults.results" category="growth_monthly_outflow_lkr" x-label="Monthly outflow (LKR)" :metrics="growthMetrics" />
+
+Rates are assumed to stay the same for all 10 years. Full data: [growth-results.json](./benchmarks/growth-results.json).

@@ -40,6 +40,9 @@ test("each benchmark-backed docs page runs its own benchmark on every main push"
   assert.match(docs, /scoped-range-benchmark:/);
   assert.match(docs, /name: Scoped Range page benchmark/);
   assert.match(docs, /node scripts\/strategy-sensitivity\.js/);
+  assert.match(docs, /node scripts\/planning-modes-benchmark\.js/);
+  assert.match(docs, /benchmarks\/goal-results\.json/);
+  assert.match(docs, /benchmarks\/growth-results\.json/);
   assert.match(docs, /scoped-range-benchmark-data/);
   assert.match(docs, /absolute-r-plus-benchmark:/);
   assert.match(docs, /name: Absolute R\+ page benchmark/);

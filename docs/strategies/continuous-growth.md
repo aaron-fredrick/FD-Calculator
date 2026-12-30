@@ -49,6 +49,10 @@ Every pattern runs through the normal simulation engine, with real minimums, tax
 
 No new deposit opens after the projection date. Deposits still open then run to maturity in the report, so the report ends slightly later.
 
+## Benchmarks
+
+The [ongoing growth benchmark](./benchmarks.md#ongoing-growth) compares the yearly return of every pattern.
+
 ## Limits
 
 - Rates are assumed never to change. In practice, check rates each time a deposit matures.

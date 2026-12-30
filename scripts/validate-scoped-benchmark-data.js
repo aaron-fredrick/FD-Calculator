@@ -134,4 +134,28 @@ for (const sweep of Object.keys(searchSweeps)) {
   if (outcomes.size === 1) console.warn("Note: " + sweep + " did not change net interest; consider another scenario.");
 }
 
-console.log("Validated 324 strategy observations, 108 scenarios, 0–60m horizon, four 2-year cash-flow sweeps, and 15 Absolute R+ parameter observations.");
+const planningStudies = {
+  goal: { series: ["Absolute R+", "GSS", "Greedy"], fields: ["days_to_goal", "days_above_limit", "duration_ms"], sweeps: {
+    goal_target_lkr: [325000, 350000, 400000, 450000, 500000, 600000],
+    goal_monthly_inflow_lkr: sequence(6, 10000),
+    goal_monthly_outflow_lkr: sequence(5, 2000)
+  } },
+  growth: { series: ["Best value", "Build up to better rates", "Reinvest payouts", "Roll at maturity"],
+    fields: ["annual_return_pct", "fastest_growth_pct", "projected_value", "duration_ms"], sweeps: {
+      growth_capital_lkr: [25000, 100000, 300000, 1000000, 3000000],
+      growth_monthly_inflow_lkr: sequence(6, 10000),
+      growth_monthly_outflow_lkr: sequence(5, 3000)
+    } }
+};
+for (const [name, study] of Object.entries(planningStudies)) {
+  const data = JSON.parse(readFileSync(new URL("../docs/strategies/benchmarks/" + name + "-results.json", import.meta.url), "utf8"));
+  const points = Object.values(study.sweeps).flat().length;
+  assert.equal(data.results.length, points * study.series.length, name + " benchmark has missing or extra results.");
+  for (const [category, expected] of Object.entries(study.sweeps)) for (const value of expected) {
+    const group = data.results.filter(row => row.category === category && row.value === value);
+    assert.deepEqual(group.map(row => row.strategy).sort(), study.series, category + "|" + value + " must include every series once.");
+    for (const row of group) for (const field of study.fields) assert.ok(Number.isFinite(row[field]), field + " must be finite.");
+  }
+}
+
+console.log("Validated 324 strategy observations, 108 scenarios, 0–60m horizon, four 2-year cash-flow sweeps, 15 Absolute R+ parameter observations, and the savings goal and ongoing growth studies.");
