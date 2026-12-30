@@ -100,6 +100,40 @@ test("strict outflows before the goal are paid and delay it", () => {
   assert.ok(result.goal_outcome.elapsed_days > 180);
 });
 
+test("a goal met only just before a small payment is still found", () => {
+  // The payment leaves less than the smallest minimum deposit, so the balance never recovers.
+  const options = [fd("A", "20d", 8, 100000), fd("A", "10d", 12, 100500)];
+  for (const strategy of ["gaml", "greedy", "gss"]) {
+    const { result } = plan({
+      target: 101000, options, strategy, accounts: [account("main", "A", 100000)],
+      outflows: { "2027-02-24": [{ name: "Phone", account_id: "main", amount: 1990, payment_policy: "strict" }] }
+    });
+    assert.equal(result.goal_outcome.achievement_date, "2027-02-23", strategy);
+  }
+});
+
+test("a payment its own account could never make does not hold back the goal", () => {
+  const options = [fd("A", "1m", 8), fd("B", "1m", 8)];
+  const run = outflows => plan({
+    target: 101000, options, accounts: [account("main", "A", 100000), account("empty", "B", 0)], outflows
+  }).result.goal_outcome;
+  for (const payment_policy of ["best_effort", "defer"]) {
+    const outcome = run({ "2027-01-10": [{ name: "Gift", account_id: "empty", amount: 5000, payment_policy }] });
+    assert.equal(outcome.achievement_date, run({}).achievement_date, payment_policy);
+    assert.ok(outcome.earliest_proven, payment_policy);
+  }
+});
+
+test("moving money away from an unpaid payment does not reach the goal sooner", () => {
+  const options = [fd("A", "1m", 8), fd("B", "1m", 8)];
+  const run = outflows => plan({
+    target: 145000, options, accounts: [account("main", "A", 100000), account("other", "B", 50000)], outflows
+  }).result.goal_outcome;
+  assert.equal(run({}).elapsed_days, 0);
+  const owed = run({ "2027-01-04": [{ name: "Gift", account_id: "other", amount: 20000, payment_policy: "best_effort" }] });
+  assert.ok(owed.elapsed_days > 300);
+});
+
 test("each single strategy reaches the goal, never before the full comparison", () => {
   const options = [fd("A", "1m", 8), fd("A", "100d", 10), fd("B", "200d", 11.5), fd("B", "1y", 12)];
   const days = strategy => plan({

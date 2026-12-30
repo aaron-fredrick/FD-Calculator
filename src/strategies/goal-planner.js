@@ -1,4 +1,5 @@
 import { addPeriod, daysBetween, formatISODate, parseISODate } from "../core/dates.js";
+import { EventType } from "../core/events.js";
 import { INSTALLMENT } from "../core/models.js";
 import { SimulationEngine } from "../core/simulation.js";
 import { FDOptionManager } from "../fd-options/index.js";
@@ -63,6 +64,31 @@ export function planGoal({
   const goalAccountId = String(input.consolidation_account_id ?? input.inflow_account_id ?? input.accounts[0].id);
   let simulations = 0;
 
+  /** Money an account has brought to the plan by a day. */
+  const broughtIn = (id, day) => {
+    const endKey = formatISODate(dateOn(day));
+    return input.accounts.find(account => String(account.id) === id).balance +
+      total(Object.entries(input.inflow_schedule ?? {}).filter(([date]) => date <= endKey)
+        .map(([, destinations]) => Number(destinations[id] ?? 0)));
+  };
+  // Unpaid payments of the goal account come out of its balance. Another account's count only
+  // up to the money it brought in, so moving that money away cannot reach the goal sooner,
+  // and a payment the account could never make does not hold the goal back.
+  const owedToPayments = (result, day) => {
+    const unpaid = new Map();
+    for (const item of result.outstanding_outflows) {
+      const id = String(item.account_id);
+      unpaid.set(id, (unpaid.get(id) ?? 0) + Number(item.remaining ?? 0));
+    }
+    return total([...unpaid].map(([id, amount]) => {
+      if (id === goalAccountId) return amount;
+      const paid = -total(Object.values(result.timeline).flat()
+        .filter(event => event.event_type === EventType.OUTFLOW && event.amount < 0 && String(event.account_id) === id)
+        .map(event => event.amount));
+      return Math.min(amount, Math.max(0, broughtIn(id, day) - paid));
+    }));
+  };
+
   const simulate = (strategy, day) => {
     const end = dateOn(day), endKey = formatISODate(end);
     simulations++;
@@ -72,7 +98,7 @@ export function planGoal({
       outflow_schedule: upTo(input.outflow_schedule, endKey)
     });
     const value = result.valid
-      ? result.accounts[goalAccountId].balance - result.outstanding_liabilities : -Infinity;
+      ? result.accounts[goalAccountId].balance - owedToPayments(result, day) : -Infinity;
     return { day, result, value };
   };
 
@@ -139,7 +165,7 @@ export function planGoal({
   const fees = input.accounts.flatMap(from => input.accounts.map(to =>
     input.fee_config?.getFee(from.bank_identity, to.bank_identity) ?? 0));
   const outflows = Object.entries(input.outflow_schedule ?? {}).flatMap(([date, entries]) => entries.map(entry => ({
-    day: daysBetween(start, parseISODate(date)), amount: Number(entry.amount),
+    day: daysBetween(start, parseISODate(date)), amount: Number(entry.amount), account_id: String(entry.account_id),
     strict: String(entry.payment_policy ?? "strict").toLowerCase() === "strict"
   })));
   // An account holding more than this has already met the goal, so larger minimums never matter.
@@ -152,8 +178,13 @@ export function planGoal({
     if (!limits.has(day)) {
       const values = solveValueLimit(products, reader, day);
       const growing = capital * values[0] + total(inflows.filter(item => item.day <= day).map(item => item.amount * values[item.day]));
-      const paid = total(outflows.filter(item => item.day <= day).map(item => item.amount * (item.strict ? values[item.day] : 1)));
-      limits.set(day, { values, growing, after_outflows: growing - paid });
+      const due = outflows.filter(item => item.day <= day);
+      const strict = total(due.filter(item => item.strict).map(item => item.amount * values[item.day]));
+      const flexible = total([...new Set(due.map(item => item.account_id))].map(id => {
+        const amountOf = kind => total(due.filter(item => item.account_id === id && item.strict === kind).map(item => item.amount));
+        return id === goalAccountId ? amountOf(false) : Math.min(amountOf(false), Math.max(0, broughtIn(id, day) - amountOf(true)));
+      }));
+      limits.set(day, { values, growing, after_outflows: growing - strict - flexible });
     }
     return limits.get(day);
   };
@@ -199,9 +230,12 @@ export function planGoal({
 
   // Widen the gap until some date works, then narrow it. A large outflow can end a short
   // period when the goal is met, so the day before each one is always tried as well.
-  const beforeOutflows = Object.entries(input.outflow_schedule ?? {})
-    .filter(([, entries]) => entries.reduce((sum, entry) => sum + Number(entry.amount), 0) >= target * LARGE_OUTFLOW_SHARE)
-    .map(([date]) => daysBetween(start, parseISODate(date)) - 1).sort((a, b) => a - b);
+  // The days before smaller ones are tried when no other date works.
+  const daysBefore = smallest => Object.entries(input.outflow_schedule ?? {})
+    .filter(([, entries]) => total(entries.map(entry => Number(entry.amount))) >= smallest)
+    .map(([date]) => daysBetween(start, parseISODate(date)) - 1)
+    .filter(day => day >= 0 && day <= limitDay).sort((a, b) => a - b);
+  const beforeOutflows = daysBefore(target * LARGE_OUTFLOW_SHARE);
   const checked = new Set();
   let failed = earliestPossible - 1, gap = 0;
   while (!best) {
@@ -213,8 +247,16 @@ export function planGoal({
     else {
       failed = day;
       if (day === limitDay) {
-        if (!plan || plan.value === -Infinity) throw new RangeError("No valid plan: one or more strict outflows cannot be paid.");
-        throw new RangeError("Goal target was not reached within 30 years by the selected strategy. Lower the target, or add starting money or inflows.");
+        for (const earlier of daysBefore(0)) {
+          if (checked.has(earlier) || !possible(earlier)) continue;
+          if (!timeLeft(1)) break;
+          const early = bestOn(earlier);
+          checked.add(earlier);
+          if (reached(early)) { best = tighten(early); break; }
+        }
+        if (best) break;
+        if (timeLeft(1) && (!plan || plan.value === -Infinity)) throw new RangeError("No valid plan: one or more strict outflows cannot be paid.");
+        if (timeLeft(1)) throw new RangeError("Goal target was not reached within 30 years by the selected strategy. Lower the target, or add starting money or inflows.");
       }
       if (!timeLeft(1)) {
         throw new RangeError("Goal target was not reached before the search time limit. Increase the time limit, or choose Greedy or GSS.");

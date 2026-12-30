@@ -24,6 +24,7 @@ In a configuration file, leave out `investment.end_date`:
 - The target is the **total balance** in the goal account, including your starting money. It is not the interest alone.
 - Tax and transfer fees are already paid when the balance is checked.
 - Strict outflows due on or before the goal date must be paid. Outflows after that date are not considered.
+- Flexible payments still unpaid on the goal date are taken off the balance. For another account, only up to the money it brought in: moving that money away does not reach the goal sooner, and a payment the account could never make does not delay it.
 - Recurring inflows without an end date continue until the goal is reached.
 
 ## How the date is found
@@ -32,7 +33,7 @@ A goal reached on a given date is the same as a date-range plan that ends that d
 
 1. **Rule out dates that are certainly too early.** The planner works backwards from a date to find the most each rupee could become with free transfers and no minimum deposits. If even that falls short, no plan can meet the date.
 2. **Solve one pot of money exactly** (Absolute R+ only, before any payment in or out is due). See [the method](#the-method). If this date is proven, the search ends here.
-3. **Find a date that works** by trying dates further and further away. The day before each large outflow is tried too, because the goal may only be met for a short time.
+3. **Find a date that works** by trying dates further and further away. The day before each large outflow is tried too, because the goal may only be met for a short time. If no date works, the day before every smaller outflow is tried as well.
 4. **Narrow it down**, then check every remaining earlier date. This matters because a later date can sometimes be worse than an earlier one.
 5. **Look for something even earlier** with Absolute R+, if it is selected.
 
