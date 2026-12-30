@@ -174,6 +174,20 @@ function valueOn(date, result, openingBalance, settings) {
 }
 
 /**
+ * Accounts worth keeping all the money in. Of the optional ones, only those that no other
+ * beats on both the best yearly yield and the minimum deposit needed to earn it.
+ */
+function homeAccounts(input, optional, start, valuation) {
+  const catalogue = new FDOptionManager(input.options), chosen = new Set(optional);
+  const best = input.accounts.filter(account => chosen.has(account.id)).map(account => catalogue.getAccountOptions(account)
+    .map(option => ({ id: account.id, minimum: option.min_amount, yield: effectiveAnnualYield(option, start, valuation) }))
+    .reduce((top, item) => item.yield > top.yield || (item.yield === top.yield && item.minimum < top.minimum) ? item : top))
+    .sort((a, b) => b.yield - a.yield || a.minimum - b.minimum);
+  const useful = best.filter((item, index) => best.slice(0, index).every(other => other.minimum > item.minimum));
+  return [...input.accounts.filter(account => !chosen.has(account.id)), ...useful].map(item => item.id);
+}
+
+/**
  * Compare repeating patterns that have no end date and return the most profitable.
  *
  * Patterns never plan towards the projection date. Money still on deposit then is
@@ -181,7 +195,7 @@ function valueOn(date, result, openingBalance, settings) {
  * for where its deposits happen to stand. No new deposit opens after that date.
  */
 export function planContinuous({
-  input, settings = {}, pattern = "auto", time_limit_ms = 0, clock = () => performance.now()
+  input, optional_homes = [], settings = {}, pattern = "auto", time_limit_ms = 0, clock = () => performance.now()
 }) {
   const patterns = pattern === "auto" ? Object.keys(CONTINUOUS_PATTERNS) : [pattern];
   if (patterns.some(key => !CONTINUOUS_PATTERNS[key])) throw new RangeError("Unknown continuous pattern: " + pattern);
@@ -204,7 +218,7 @@ export function planContinuous({
   const createStrategy = ({ pattern: key, home, reach, match_payments }) => key === "best_value"
     ? new BestValueStrategy({ ...settings, reach, match_payments, last_booking_date: horizonKey })
     : new RepeatingPatternStrategy({ pattern: key, home, ...settings, last_booking_date: horizonKey });
-  const homes = input.accounts.length > 1 ? [null, ...input.accounts.map(account => account.id)] : [null];
+  const homes = input.accounts.length > 1 ? [null, ...homeAccounts(input, optional_homes, start, valuation)] : [null];
   // Counting later cash changes nothing for one account with no payments in or out.
   const paymentsExpected = [input.inflow_schedule, input.outflow_schedule].some(item => Object.keys(item ?? {}).length);
   const reaches = paymentsExpected || input.accounts.length > 1 ? ["future", "current"] : ["future"];

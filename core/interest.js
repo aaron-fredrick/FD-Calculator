@@ -2,7 +2,7 @@ import { parsePeriodDays, parseISODate } from "./dates.js";
 
 export function getYearBaseDays(onDate = null, actualLeapYear = true) {
   if (!actualLeapYear || onDate === null) return 365;
-  const year = parseISODate(onDate).getUTCFullYear();
+  const year = (onDate instanceof Date ? onDate : parseISODate(onDate)).getUTCFullYear();
   return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 366 : 365;
 }
 
