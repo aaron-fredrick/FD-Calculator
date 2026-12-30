@@ -30,18 +30,33 @@ In a configuration file, leave out `investment.end_date`:
 
 A goal reached on a given date is the same as a date-range plan that ends that day with enough money. The planner runs complete date-range simulations and looks for the earliest end date that works. The strategies themselves are unchanged.
 
-1. **Rule out dates that are certainly too early.** Even if every rupee grew at the best available rate, with no fees or minimum deposits, the target could not be reached before this date.
-2. **Find a date that works** by trying dates further and further away. The day before each large outflow is tried too, because the goal may only be met for a short time.
-3. **Narrow it down**, then check every remaining earlier date. This matters because a later date can sometimes be worse than an earlier one.
-4. **Look for something even earlier** with Absolute R+, if it is selected.
+1. **Rule out dates that are certainly too early.** The planner works backwards from a date to find the most each rupee could become with free transfers and no minimum deposits. If even that falls short, no plan can meet the date.
+2. **Solve one pot of money exactly** (Absolute R+ only, before any payment in or out is due). See [the method](#the-method). If this date is proven, the search ends here.
+3. **Find a date that works** by trying dates further and further away. The day before each large outflow is tried too, because the goal may only be met for a short time.
+4. **Narrow it down**, then check every remaining earlier date. This matters because a later date can sometimes be worse than an earlier one.
+5. **Look for something even earlier** with Absolute R+, if it is selected.
 
 | Strategy | What is tried on each date |
 |---|---|
-| Absolute R+ (`gaml`) | [Repeating patterns](./continuous-growth.md), GSS and Greedy, then Absolute R+ |
+| Absolute R+ (`gaml`) | Exact search, Best value (with [payment matching](./ABSOLUTE-PLUS.md#the-methods) when payments are due), a [repeating pattern](./continuous-growth.md), GSS and Greedy, then Absolute R+ |
 | GSS | GSS only |
 | Greedy | Greedy only |
 
 Absolute R is not available in goal mode, because it would repeat a full exhaustive search for every date.
+
+## The method
+
+These are established methods, adapted to fixed deposits.
+
+| Part | Method | What it guarantees |
+|---|---|---|
+| Earliest possible date | Backward dynamic programming on a [flow over time with gains](https://link.springer.com/doi/10.1007/978-3-642-29116-6_21): days are points, deposits are links that grow money | No plan can beat it. It ignores minimums and fees, so it can be slightly early |
+| Exact search | Label-setting for [earliest arrival](https://econpapers.repec.org/RePEc:inm:oropre:v:17:y:1969:i:3:p:395-412): keep only the most cash possible for each account and day | The true earliest date for one funded account with no payments in or out, with minimums, fees and tax counted |
+| Best value | Each day, make the choice worth most by the end date, using the backward values | Exact for one account when minimums and fees do not matter. Otherwise a strong plan without a guarantee |
+
+The exact search works because more cash on a day is never worse, and splitting one pot never helps. Deposits with monthly or yearly payouts do split the pot. They are left out of the exact search, and the date is called proven only if none of them could do better.
+
+When money is in several accounts, the exact search gathers it at the first deposit. That gives a real plan, but keeping accounts apart might be better. With inflows as well, minimum deposits and fixed fees make a full exact answer impractical: general problems of this kind are NP-hard. The planner then compares good plans with the proven limit.
 
 ## How sure is the answer?
 
@@ -51,7 +66,7 @@ The report says which of these applies:
 - **Every earlier date was checked.** None of the selected strategies reached the goal sooner. Another plan might still exist.
 - **The time limit ended the search.** An earlier date may exist. Raise the search time limit to check more.
 
-On small cases, the tests compare the date with an exhaustive search of every deposit sequence.
+The tests compare dates with an exhaustive search on random small cases. "Proven" ignores gains of a few cents from interest rounding.
 
 ## Limits
 

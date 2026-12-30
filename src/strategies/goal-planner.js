@@ -1,6 +1,9 @@
 import { addPeriod, daysBetween, formatISODate, parseISODate } from "../core/dates.js";
 import { INSTALLMENT } from "../core/models.js";
 import { SimulationEngine } from "../core/simulation.js";
+import { FDOptionManager } from "../fd-options/index.js";
+import { PayoutReader, solveValueLimit } from "./cash-value.js";
+import { findExactPlan } from "./exact-plan.js";
 import { recordDecisions, replayDecisions } from "./decision-replay.js";
 import { maximumGrowthRate } from "./search-strategy-base.js";
 
@@ -8,11 +11,15 @@ const DAY_MS = 86_400_000;
 const EPS = 0.005;
 // Interest is rounded to cents on every deposit, which can add a little to a bound.
 const ROUNDING_ALLOWANCE = 1;
+// Several separate deposits can each gain half a cent from rounding.
+const POOLED_ROUNDING = 0.05;
 const LARGE_OUTFLOW_SHARE = 0.02;
 export const GOAL_LIMIT_PERIOD = "30y";
 export const GOAL_METRIC = "account_balance";
 
+const total = values => values.reduce((sum, value) => sum + value, 0);
 const round2 = value => Math.round((value + Number.EPSILON) * 100) / 100;
+const planSettings = ({ compound, actual_leap_year, ait_enabled, ait_rate }) => ({ compound, actual_leap_year, ait_enabled, ait_rate });
 const upTo = (schedule, endKey) =>
   Object.fromEntries(Object.entries(schedule ?? {}).filter(([date]) => date <= endKey));
 
@@ -36,10 +43,11 @@ function optimisticGrowth(options, start, end, { compound, actual_leap_year, ait
  * accounting. Outflows due after the goal date are not considered.
  *
  * @param strategies fast strategies tried on every candidate date
+ * @param exact search every single-pot plan first when only one account has money
  * @param refine optional slower strategy used to look for an even earlier date
  */
 export function planGoal({
-  input, target, strategies, refine = null, time_limit_ms = 0, clock = () => performance.now()
+  input, target, strategies, exact = false, refine = null, time_limit_ms = 0, clock = () => performance.now()
 }) {
   target = Number(target);
   if (!Number.isFinite(target) || target <= 0) throw new RangeError("Goal target must be greater than zero.");
@@ -94,8 +102,16 @@ export function planGoal({
     }
     return plan;
   };
-  const bestOn = (day, candidates = strategies) => candidates.map(strategy => attempt(strategy, day))
-    .reduce((best, plan) => plan.value > best.value + EPS ? plan : best);
+  /** The first strategy that reaches the target on this day, or the closest one. */
+  const bestOn = day => {
+    let best = null;
+    for (const strategy of strategies) {
+      const plan = attempt(strategy, day);
+      if (!best || plan.value > best.value + EPS) best = plan;
+      if (reached(best)) break;
+    }
+    return best;
+  };
 
   // No plan can beat every rupee growing at the fastest rate with no fees or minimums.
   const growth = optimisticGrowth(input.options, start, limit, strategies[0]) / 365;
@@ -116,7 +132,70 @@ export function planGoal({
     if (optimisticValue(middle) + ROUNDING_ALLOWANCE >= target) high = middle;
     else low = middle + 1;
   }
-  const earliestPossible = low;
+
+  // Exact limit for each day: what every rupee could become with free transfers and no
+  // minimum deposits. Cash paid out stops growing, so outflows lower the limit.
+  const accountOptions = new FDOptionManager(input.options);
+  const fees = input.accounts.flatMap(from => input.accounts.map(to =>
+    input.fee_config?.getFee(from.bank_identity, to.bank_identity) ?? 0));
+  const outflows = Object.entries(input.outflow_schedule ?? {}).flatMap(([date, entries]) => entries.map(entry => ({
+    day: daysBetween(start, parseISODate(date)), amount: Number(entry.amount),
+    strict: String(entry.payment_policy ?? "strict").toLowerCase() === "strict"
+  })));
+  // An account holding more than this has already met the goal, so larger minimums never matter.
+  const mostCash = target + Math.max(0, ...fees) + total(outflows.filter(item => !item.strict).map(item => item.amount));
+  const products = [...new Set(input.accounts.flatMap(account => accountOptions.getAccountOptions(account)))]
+    .filter(option => option.min_amount <= mostCash);
+  const reader = new PayoutReader(start, strategies[0]);
+  const limits = new Map();
+  const limitOn = day => {
+    if (!limits.has(day)) {
+      const values = solveValueLimit(products, reader, day);
+      const growing = capital * values[0] + total(inflows.filter(item => item.day <= day).map(item => item.amount * values[item.day]));
+      const paid = total(outflows.filter(item => item.day <= day).map(item => item.amount * (item.strict ? values[item.day] : 1)));
+      limits.set(day, { values, growing, after_outflows: growing - paid });
+    }
+    return limits.get(day);
+  };
+  // Without outflows the limit only rises, so the first day that could work can be bracketed.
+  let step = 1, tooEarly = low - 1, enough = low;
+  while (limitOn(enough).growing + ROUNDING_ALLOWANCE < target) {
+    if (enough === limitDay) {
+      throw new RangeError("Goal target cannot be reached within 30 years, even at the highest available rate. Lower the target, or add starting money or inflows.");
+    }
+    tooEarly = enough;
+    enough = Math.min(limitDay, enough + step);
+    step *= 2;
+  }
+  while (enough - tooEarly > 1) {
+    const middle = Math.floor((tooEarly + enough) / 2);
+    if (limitOn(middle).growing + ROUNDING_ALLOWANCE >= target) enough = middle;
+    else tooEarly = middle;
+  }
+  const ruledOut = new Set();
+  const possible = day => !ruledOut.has(day) && limitOn(day).after_outflows + ROUNDING_ALLOWANCE >= target;
+  let earliestPossible = enough, best = null;
+
+  // One pot of money has an exact answer. With several pots, treating them as one still
+  // shows which days are too early. Payments due later than that day do not change it.
+  const funded = input.accounts.filter(account => account.balance > EPS).length;
+  if (exact && funded) {
+    const search = options => findExactPlan({
+      accounts: input.accounts, options: input.options, fee_config: input.fee_config, start, target, goalAccountId,
+      lastDay: Math.min(limitDay, ...inflows.map(item => item.day - 1), ...outflows.map(item => item.day - 1)),
+      reader, settings: planSettings(strategies[0]), ...options
+    });
+    const found = search();
+    const plan = found && attempt(found.strategy, found.day);
+    if (plan && reached(plan)) best = plan;
+    const limited = funded > 1 ? search({ limit_only: true, target: target - POOLED_ROUNDING }) : best && found;
+    if (limited) {
+      for (let day = earliestPossible; day < limited.day; day++) {
+        if (possible(day) && !limited.canBeat(day, limitOn(day).values.map(value => value + ROUNDING_ALLOWANCE / target))) ruledOut.add(day);
+      }
+      while (earliestPossible < limited.day && !possible(earliestPossible)) earliestPossible++;
+    }
+  }
 
   // Widen the gap until some date works, then narrow it. A large outflow can end a short
   // period when the goal is met, so the day before each one is always tried as well.
@@ -124,17 +203,17 @@ export function planGoal({
     .filter(([, entries]) => entries.reduce((sum, entry) => sum + Number(entry.amount), 0) >= target * LARGE_OUTFLOW_SHARE)
     .map(([date]) => daysBetween(start, parseISODate(date)) - 1).sort((a, b) => a - b);
   const checked = new Set();
-  let failed = earliestPossible - 1, best = null, gap = 0;
+  let failed = earliestPossible - 1, gap = 0;
   while (!best) {
     const widened = Math.min(limitDay, earliestPossible + gap);
     const day = beforeOutflows.find(item => item > failed && item < widened) ?? widened;
-    const plan = bestOn(day);
+    const plan = possible(day) ? bestOn(day) : null;
     checked.add(day);
-    if (reached(plan)) best = tighten(plan);
+    if (plan && reached(plan)) best = tighten(plan);
     else {
       failed = day;
       if (day === limitDay) {
-        if (plan.value === -Infinity) throw new RangeError("No valid plan: one or more strict outflows cannot be paid.");
+        if (!plan || plan.value === -Infinity) throw new RangeError("No valid plan: one or more strict outflows cannot be paid.");
         throw new RangeError("Goal target was not reached within 30 years by the selected strategy. Lower the target, or add starting money or inflows.");
       }
       if (!timeLeft(1)) {
@@ -145,16 +224,16 @@ export function planGoal({
   }
   while (best.day - failed > 1 && timeLeft(0.4)) {
     const day = Math.floor((failed + best.day) / 2);
-    const plan = bestOn(day);
+    const plan = possible(day) ? bestOn(day) : null;
     checked.add(day);
-    if (reached(plan)) best = tighten(plan);
+    if (plan && reached(plan)) best = tighten(plan);
     else failed = day;
   }
   // Values can dip between dates, so check every remaining earlier day. The latest
   // days are the most likely to work, so they come first in case time runs out.
   let everyDayChecked = true;
   for (let day = best.day - 1; day >= earliestPossible; day--) {
-    if (day >= best.day || checked.has(day)) continue;
+    if (day >= best.day || checked.has(day) || !possible(day)) continue;
     if (!timeLeft(refine ? 0.6 : 1)) { everyDayChecked = false; break; }
     const plan = bestOn(day);
     if (reached(plan)) best = tighten(plan);
@@ -164,6 +243,12 @@ export function planGoal({
   if (refine) {
     let lower = earliestPossible, day = best.day - 1;
     while (day >= lower && timeLeft(1)) {
+      if (!possible(day)) {
+        if (day === best.day - 1) break;
+        lower = day + 1;
+        day = Math.floor((lower + best.day - 1) / 2);
+        continue;
+      }
       const remaining = time_limit_ms === 0 ? 0 : Math.max(1, Math.ceil((time_limit_ms - elapsed()) / 2));
       const plan = attempt(refine(remaining), day);
       refinedDates++;
@@ -174,6 +259,8 @@ export function planGoal({
     }
   }
 
+  let firstPossible = earliestPossible;
+  while (firstPossible < best.day && !possible(firstPossible)) firstPossible++;
   const { result } = best;
   result.simulation_mode = "goal";
   result.goal_outcome = {
@@ -181,8 +268,8 @@ export function planGoal({
     achievement_date: formatISODate(dateOn(best.day)), elapsed_days: best.day,
     overshoot: round2(best.value - target), shortfall: 0, stopping_reason: "goal_achieved",
     planned_by: best.strategy.name,
-    earliest_possible_date: formatISODate(dateOn(earliestPossible)),
-    earliest_proven: best.day === earliestPossible,
+    earliest_possible_date: formatISODate(dateOn(firstPossible)),
+    earliest_proven: best.day === firstPossible,
     every_earlier_day_checked: everyDayChecked,
     dates_refined: refinedDates, simulations, search_ms: Math.round(elapsed())
   };

@@ -18,7 +18,7 @@ A stale signal, malformed plan, invalid account reference, invalid transfer or i
 ## Strategy planning boundaries
 
 - **Absolute R** retains exhaustive scoped branch-and-bound, terminal-value scoring, admissible bounds and exhaustive local combinations.
-- **Absolute R+** retains bounded scoped beam search, local-branch ordering, root diversity and configured search limits.
+- **Absolute R+** compares its fast methods with a proven limit. If a gap is left, it uses bounded scoped beam search, local-branch ordering, root diversity and configured search limits.
 - **Greedy** evaluates the current immutable account snapshot with its existing SPLIT / CONSOLIDATE / CARRY planner.
 - **GSS** retains its recursive planner, forecast contraction, ancestor reforecasting and interim-plan exploration within the requested scoped horizon.
 

@@ -105,7 +105,7 @@ test("published JSON schema declares GSS and all strategy settings", () => {
   assert.equal(schema.$defs.gssSettings.properties.small_period_days.default, 30);
   assert.deepEqual(schema.$defs.simulation.properties.mode.enum, ["scoped", "goal", "continuous"]);
   assert.deepEqual(schema.$defs.goal.required, ["target"]);
-  assert.deepEqual(schema.$defs.continuous.properties.pattern.enum, ["auto", "maturity_roll", "payout_reinvest", "build_up"]);
+  assert.deepEqual(schema.$defs.continuous.properties.pattern.enum, ["auto", "best_value", "maturity_roll", "payout_reinvest", "build_up"]);
 });
 
 test("accepts scoped, goal and continuous modes with only the settings each one uses", () => {

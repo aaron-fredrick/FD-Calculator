@@ -30,11 +30,18 @@ The planner compares products by this repeated yearly yield, after tax and inclu
 
 | Pattern | Setting | What it repeats |
 |---|---|---|
+| Best value | `best_value` | Each time cash is free, makes the choice worth most in the long run, including which account to use |
 | Roll at maturity | `maturity_roll` | Opens the best-yielding deposit that pays at maturity, and renews into the best one again |
 | Reinvest payouts | `payout_reinvest` | Also allows deposits that pay monthly, quarterly or yearly, and reinvests each payout |
 | Build up to better rates | `build_up` | Uses short deposits when expected cash will soon reach the minimum of a better one |
 
-Each pattern is tried with every account keeping its own money, and with money gathered in each account in turn. Money is only moved when the better yield repays the transfer fee within a year. `auto` compares all of them and keeps the most profitable.
+Best value decides where to keep money. Each other pattern is tried with every account keeping its own money, and with money gathered in each account in turn. Money is only moved when the better yield repays the transfer fee within a year. `auto` compares all of them and keeps the most profitable.
+
+## The method
+
+With no end date, the best plan is the cycle with the highest growth per day. This is the [maximum cycle ratio](https://doi.org/10.1145/1027084.1027085) problem. After any deposit matures you hold cash again, so every cycle is made of single deposits and none can grow faster than the best one. The answer is therefore direct: the product with the highest repeated yearly yield. The report shows this as the most a repeated deposit can earn.
+
+Minimum deposits, fees and existing cash decide how to get to that product. Best value works this out with backward dynamic programming. Money at the projection date is valued by its best long-run growth, so no deposit is chosen just because it ends on that date. With regular payments out, it is also tried with [payment matching](./ABSOLUTE-PLUS.md#the-methods), so money kept for a payment earns interest until it is due.
 
 ## How patterns are compared
 
@@ -45,5 +52,5 @@ No new deposit opens after the projection date. Deposits still open then run to 
 ## Limits
 
 - Rates are assumed never to change. In practice, check rates each time a deposit matures.
-- These are repeating rules, not an exhaustive search. A plan that is not one of the listed patterns could earn more.
+- With several accounts, minimums or payments in and out, the plan is not proven to be the best. Compare its yearly return with the most a repeated deposit can earn.
 - When the time limit ends the comparison early, the report says so.

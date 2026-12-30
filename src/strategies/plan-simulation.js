@@ -1,8 +1,11 @@
 import { AbsolutePlusStrategy } from "./absolute-plus.js";
-import { planContinuous, effectiveAnnualYield, RepeatingPatternStrategy } from "./continuous-planner.js";
+import { BestValueStrategy } from "./best-value.js";
+import { effectiveAnnualYield } from "./cash-value.js";
+import { planContinuous, RepeatingPatternStrategy } from "./continuous-planner.js";
 import { parseISODate } from "../core/dates.js";
 import { FDOptionManager } from "../fd-options/index.js";
 import { planGoal } from "./goal-planner.js";
+import { planRange } from "./range-planner.js";
 import { GreedyStrategy } from "./greedy.js";
 import { GSSStrategy } from "./gss.js";
 
@@ -21,6 +24,13 @@ function patternStrategies(input, settings) {
     new RepeatingPatternStrategy({ pattern: "payout_reinvest", home, ...settings }));
 }
 
+/** Best value in each form that suits the scenario, most promising first. */
+function bestValueStrategies(input, settings) {
+  const paysOut = Object.keys(input.outflow_schedule ?? {}).length > 0;
+  return [...(paysOut ? [true] : []), false].flatMap(match_payments =>
+    ["future", "current"].map(reach => new BestValueStrategy({ ...settings, reach, match_payments })));
+}
+
 function goalStrategies(input, config, settings) {
   const greedy = () => new GreedyStrategy({ ...settings, ...config.greedy_settings });
   const gss = () => new GSSStrategy({ ...settings, ...config.gss_settings });
@@ -30,17 +40,40 @@ function goalStrategies(input, config, settings) {
     throw new RangeError("Goal mode supports the greedy, gss and gaml (Absolute R+) strategies.");
   }
   return {
-    strategies: [...patternStrategies(input, settings), gss(), greedy()],
+    exact: true,
+    // Ordered by how often they reach the earliest date; the rest run only when the first miss.
+    strategies: [
+      ...bestValueStrategies(input, settings),
+      ...patternStrategies(input, settings), gss(), greedy()
+    ],
     refine: time_limit_ms => new AbsolutePlusStrategy({ ...settings, ...config.gaml_settings, time_limit_ms })
   };
 }
 
+const planningSettings = config => ({
+  compound: config.compound, actual_leap_year: config.actual_leap_year,
+  ait_enabled: config.ait_enabled, ait_rate: config.ait_rate
+});
+
+/** Run a validated fixed-date configuration with Absolute R+: the best plan from every method. */
+export function runRangeSimulation(input, config) {
+  const settings = planningSettings(config);
+  const result = planRange({
+    input, settings, time_limit_ms: config.gaml_settings?.time_limit_ms ?? 0,
+    strategies: [
+      ...bestValueStrategies(input, settings),
+      new GSSStrategy({ ...settings, ...config.gss_settings }), new GreedyStrategy({ ...settings, ...config.greedy_settings })
+    ],
+    search: time_limit_ms => new AbsolutePlusStrategy({ ...settings, ...config.gaml_settings, time_limit_ms })
+  });
+  result.strategy_name = "Absolute R+";
+  result.optimality_proven = result.range_outcome.best_proven;
+  return result;
+}
+
 /** Run a validated goal or continuous configuration. */
 export function runPlannedSimulation(input, config) {
-  const settings = {
-    compound: config.compound, actual_leap_year: config.actual_leap_year,
-    ait_enabled: config.ait_enabled, ait_rate: config.ait_rate
-  };
+  const settings = planningSettings(config);
   const time_limit_ms = config.gaml_settings?.time_limit_ms ?? 0;
   if (config.simulation.mode === "goal") {
     return planGoal({

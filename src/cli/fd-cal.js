@@ -8,7 +8,7 @@ import { AbsoluteStrategy } from "../strategies/absolute.js";
 import { AbsolutePlusStrategy } from "../strategies/absolute-plus.js";
 import { GSSStrategy } from "../strategies/gss.js";
 import { configurationForReport, isPlannedMode } from "../core/simulation-modes.js";
-import { runPlannedSimulation } from "../strategies/plan-simulation.js";
+import { runPlannedSimulation, runRangeSimulation } from "../strategies/plan-simulation.js";
 import { SimulationEngine } from "../core/simulation.js";
 import { formatSimulation } from "../reporting/console.js";
 import { generateHtmlReport } from "../reporting/html.js";
@@ -106,12 +106,20 @@ async function main() {
     };
   }
 
-  const result = planned ? runPlannedSimulation(input, { ...config, strategy: selected }) : new SimulationEngine().run(strategy, input);
+  const result = planned ? runPlannedSimulation(input, { ...config, strategy: selected })
+    : selected === "gaml" ? runRangeSimulation(input, config) : new SimulationEngine().run(strategy, input);
   if (!result.valid) throw new Error("The selected strategy cannot satisfy one or more strict outflows.");
   config = configurationForReport(config, result);
   console.log(formatSimulation(result, config, loaded.resolvedConfig, loaded.optionsPath, {
     showEventTimeline: config.show_timeline, showBookingLedger: config.show_ledger
   }));
+  if (result.range_outcome) {
+    console.log("\nPLAN SEARCH");
+    console.log("Slower beam search used      : " + (result.range_outcome.searched ? "yes" : "no, the plan is already proven or nearly perfect"));
+    console.log("Absolute R+ settings         : beam " + strategy.beam_width +
+      ", local width " + (strategy.max_local_branches ?? "unlimited") +
+      ", state cap " + (strategy.max_decisions ?? "unlimited"));
+  }
   if (result.search_diagnostics && !planned) {
     const d = result.search_diagnostics;
     console.log("\nSEARCH DIAGNOSTICS");
@@ -123,10 +131,6 @@ async function main() {
       console.log("Beam-pruned states           : " + d.beam_pruned.toLocaleString("en-US"));
       console.log("Local-combination pruned     : " + d.local_combination_pruned.toLocaleString("en-US"));
       console.log("Root strategy diversity peak : " + d.root_strategy_peak.toLocaleString("en-US"));
-      console.log("Optimality                   : " + (d.optimality_proven ? "proven" : "not proven"));
-      console.log("Absolute R+ settings              : beam " + strategy.beam_width +
-        ", local width " + (strategy.max_local_branches ?? "unlimited") +
-        ", state cap " + (strategy.max_decisions ?? "unlimited"));
     } else console.log("Optimality                   : proven (exhaustive branch-and-bound)");
   }
 

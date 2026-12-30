@@ -27,7 +27,7 @@ export function validateConfigurationShape(x){
    const plan=x.simulation.continuous;
    if(!obj(plan))bad("simulation.continuous","must be an object");
    Object.keys(plan).forEach(k=>{if(!["pattern","projection"].includes(k))bad("simulation.continuous."+k,"unknown property")});
-   if(plan.pattern!==undefined&&!["auto","maturity_roll","payout_reinvest","build_up"].includes(plan.pattern))bad("simulation.continuous.pattern","must be auto, maturity_roll, payout_reinvest or build_up");
+   if(plan.pattern!==undefined&&!["auto","best_value","maturity_roll","payout_reinvest","build_up"].includes(plan.pattern))bad("simulation.continuous.pattern","must be auto, best_value, maturity_roll, payout_reinvest or build_up");
    if(plan.projection!==undefined&&!/^([1-9]|[12][0-9]|30)y$/.test(plan.projection))bad("simulation.continuous.projection","must be 1y to 30y");
   }
  }

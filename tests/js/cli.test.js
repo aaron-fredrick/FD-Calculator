@@ -123,8 +123,8 @@ test("Absolute+ CLI accepts configured and command-line search settings",async()
   await writeFile(configPath,JSON.stringify(config,null,2));
   const run=spawnSync(process.execPath,[join(root,"src/cli/fd-cal.js"),"--config",configPath,"--strategy","absolute-r-plus","--beam-width","4","--max-local-branches","2"],{cwd:root,encoding:"utf8",timeout:30000});
   assert.equal(run.status,0,run.stderr||run.stdout);
-  assert.match(run.stdout,/SEARCH DIAGNOSTICS/);
-  assert.ok(run.stdout.includes("Absolute R+ settings              : beam 4, local width 2, state cap 20"));
+  assert.match(run.stdout,/PLAN QUALITY/);assert.match(run.stdout,/No plan can end with more/);
+  assert.ok(run.stdout.includes("Absolute R+ settings         : beam 4, local width 2, state cap 20"));
   const html=await readFile(reportPath,"utf8");
   assert.match(html,/Portfolio outcome/);
  }finally{await rm(dir,{recursive:true,force:true});}

@@ -4,7 +4,7 @@
 import benchmarkResults from './benchmarks/results.json'
 </script>
 
-FD Cal keeps its two simulation objectives separate. **Scoped Range** is the supported benchmark area. **Goal** is under development and has no published benchmark data yet.
+FD Cal keeps its two simulation objectives separate. **Scoped Range** is the supported benchmark area. **Goal** has no published benchmark data yet.
 
 ## Scoped Range
 
@@ -113,25 +113,21 @@ The one-factor sweeps above do not reveal whether a strategy responds differentl
 
 Net interest is measured after AIT and transfer fees; it excludes principal. The cash-flow studies use a 24-month horizon. Amount sweeps vary the monthly amount over the full horizon; duration sweeps hold the amount at LKR 100,000 and vary the number of consecutive monthly payments from 1 to 12.
 
-For strict outflows, use validity and unpaid-obligation metrics alongside interest. If a strategy throws before a result is available, payment totals remain unmeasured and the scheduled amount is reported separately. Absolute R+ is bounded by its search budget; a returned result is not an optimality proof.
+For strict outflows, use validity and unpaid-obligation metrics alongside interest. If a strategy throws before a result is available, payment totals remain unmeasured and the scheduled amount is reported separately. Absolute R+ results are proven best only where `optimality_proven` is true in the raw data.
 
 ## Absolute R+ search-parameter sensitivity
 
-A separate controlled experiment varies Absolute R+'s beam width, local branch limit and expanded-state decision cap independently. Each sweep holds the other two settings and the financial scenario constant. Interactive charts and exact measurements are shown in the [Absolute R+ technical reference](./ABSOLUTE-PLUS#benchmark-and-sensitivity).
+A separate controlled experiment varies the beam width of Absolute R+'s beam search, local branch limit and expanded-state decision cap independently. Each sweep holds the other two settings and the financial scenario constant. Interactive charts and exact measurements are shown in the [Absolute R+ technical reference](./ABSOLUTE-PLUS#benchmark-and-sensitivity).
 
 ## Reproducibility and limitations
 
 - Run `node scripts/strategy-sensitivity.js` from the repository root to repeat the study.
 - The workflow archives the raw output as a GitHub Actions artifact.
-- Absolute R+ uses a 96-state beam, 48 local branches and a 5,000 expanded-state budget, without a time limit, so results are repeatable. The web app's larger limits and 30-second stop are measured separately in the [Absolute R+ reference](./ABSOLUTE-PLUS#app-defaults). Neither proves optimality.
+- When Absolute R+ needs its beam search, it uses a 96-state beam, 48 local branches and a 5,000 expanded-state budget, without a time limit, so results are repeatable. The web app's larger limits and 30-second stop are measured separately in the [Absolute R+ reference](./ABSOLUTE-PLUS#app-defaults).
 - Absolute R is CLI-only and exhaustive; it is not included in this web-strategy comparison.
 - Strict outflows test whether the designated account can meet recurring obligations over the 24-month horizon. Duration cases schedule one strict payment per month for the selected 1–12-month period. They are a liquidity-feasibility study, not a full liquidity-preference model.
 - Published bank rates are a dated data snapshot, not guaranteed live offers. Confirm minimum balances, account eligibility, payout conditions and current tariffs with each bank before investing.
 
 ## Goal
 
-**Status: Under development — no benchmark data available yet.**
-
-Goal mode is currently disabled in the public UI and configuration schema. Its objective is to reach the configured consolidation net-interest target at the earliest valid credit date. The planner and accounting verification are still being worked on, so no Goal strategy comparison, sensitivity measurements or graphs are published here.
-
-The planned first Goal optimiser is Absolute R. Greedy, GSS and Absolute R+ remain scoped-range strategies. Goal benchmark data will be added only after the planner, authoritative runtime replay, provenance accounting and adversarial verification are complete.
+No benchmark data is published for goal plans yet. See [Savings goal](./goal-achievement.md) for how the date is found and what is proven.

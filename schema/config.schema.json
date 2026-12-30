@@ -730,6 +730,7 @@
           "type": "string",
           "enum": [
             "auto",
+            "best_value",
             "maturity_roll",
             "payout_reinvest",
             "build_up"

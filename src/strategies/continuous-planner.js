@@ -3,18 +3,20 @@ import { CUMULATIVE } from "../core/models.js";
 import { EventType } from "../core/events.js";
 import { SimulationEngine } from "../core/simulation.js";
 import { createStrategyDecision, StrategyDecisionType } from "../core/strategy-contracts.js";
+import { BestValueStrategy } from "./best-value.js";
+import { effectiveAnnualYield, fastestGrowth, yearlyReturn } from "./cash-value.js";
 import { recordDecisions, replayDecisions } from "./decision-replay.js";
 import { FDOptionManager } from "../fd-options/index.js";
 import { projectCashMovements, requiredCashReserve } from "./greedy.js";
 
 const DAY_MS = 86_400_000;
 const EPS = 0.001;
-const SAMPLE_PRINCIPAL = 1_000_000;
 const BUILD_UP_DAYS = 100;
 const CHECKPOINT_YEARS = [1, 3, 5, 10, 15, 20, 25, 30];
 
 export const DEFAULT_PROJECTION_PERIOD = "10y";
 export const CONTINUOUS_PATTERNS = Object.freeze({
+  best_value: "Best value",
   maturity_roll: "Roll at maturity",
   payout_reinvest: "Reinvest payouts",
   build_up: "Build up to better rates"
@@ -23,36 +25,6 @@ export const CONTINUOUS_PATTERNS = Object.freeze({
 const round2 = value => Math.round((value + Number.EPSILON) * 100) / 100;
 const total = values => values.reduce((sum, value) => sum + value, 0);
 
-/** Yearly rate r where money put in and taken out balances to zero, or null. */
-function yearlyReturn(flows) {
-  const present = rate => total(flows.map(flow => flow.amount * Math.exp(-rate * flow.years)));
-  let low = -1, high = 1;
-  if (!(present(low) > 0 && present(high) < 0)) return null;
-  while (high - low > 1e-10) {
-    const middle = (low + high) / 2;
-    if (present(middle) > 0) low = middle;
-    else high = middle;
-  }
-  return Math.expm1(low);
-}
-
-const knownYields = new Map();
-const KNOWN_YIELD_LIMIT = 5000;
-
-/** Effective yearly yield after tax when every payout is reinvested at the same yield. */
-export function effectiveAnnualYield(option, start, { compound = false, actual_leap_year = true, ait_rate = 0 } = {}) {
-  if (option.annual_rate <= 0) return 0;
-  const key = [option.period_str, option.annual_rate, option.payout_type, option.payout_period_str,
-    formatISODate(start), compound, actual_leap_year, ait_rate].join("|");
-  if (knownYields.has(key)) return knownYields.get(key);
-  const flows = option.generateCashFlowComponentsAfterAIT(SAMPLE_PRINCIPAL, start, ait_rate, compound, actual_leap_year)
-    .map(flow => ({ amount: flow.amount, years: daysBetween(start, flow.date) / 365 }));
-  const value = yearlyReturn([{ amount: -SAMPLE_PRINCIPAL, years: 0 }, ...flows]) ?? 0;
-  if (knownYields.size >= KNOWN_YIELD_LIMIT) knownYields.clear();
-  knownYields.set(key, value);
-  return value;
-}
-
 /**
  * Repeats one simple rule forever: put available cash into the product with the
  * best effective yield. `home` gathers money in one account when that repays its
@@ -60,7 +32,7 @@ export function effectiveAnnualYield(option, start, { compound = false, actual_l
  */
 export class RepeatingPatternStrategy {
   constructor({ pattern, home = null, last_booking_date = null, ...settings }) {
-    if (!CONTINUOUS_PATTERNS[pattern]) throw new RangeError("Unknown continuous pattern: " + pattern);
+    if (!CONTINUOUS_PATTERNS[pattern] || pattern === "best_value") throw new RangeError("Unknown repeating pattern: " + pattern);
     this.name = CONTINUOUS_PATTERNS[pattern];
     this.pattern = pattern;
     this.home = home;
@@ -228,13 +200,25 @@ export function planContinuous({
     ...input, start, end, simulation: { mode: "scoped" }
   });
 
+  // Best value decides for itself where to keep money, so it needs no fixed home account.
+  const createStrategy = ({ pattern: key, home, reach, match_payments }) => key === "best_value"
+    ? new BestValueStrategy({ ...settings, reach, match_payments, last_booking_date: horizonKey })
+    : new RepeatingPatternStrategy({ pattern: key, home, ...settings, last_booking_date: horizonKey });
   const homes = input.accounts.length > 1 ? [null, ...input.accounts.map(account => account.id)] : [null];
-  const candidates = homes.flatMap(home => patterns.map(key => ({ pattern: key, home })));
+  // Counting later cash changes nothing for one account with no payments in or out.
+  const paymentsExpected = [input.inflow_schedule, input.outflow_schedule].some(item => Object.keys(item ?? {}).length);
+  const reaches = paymentsExpected || input.accounts.length > 1 ? ["future", "current"] : ["future"];
+  const matching = Object.keys(input.outflow_schedule ?? {}).length ? [true, false] : [false];
+  const candidates = [
+    ...(patterns.includes("best_value") ? matching.flatMap(match_payments =>
+      reaches.map(reach => ({ pattern: "best_value", home: null, reach, match_payments }))) : []),
+    ...homes.flatMap(home => patterns.filter(key => key !== "best_value").map(key => ({ pattern: key, home })))
+  ];
   const compared = [];
   let best = null;
   for (const candidate of candidates) {
     if (best && time_limit_ms > 0 && clock() - startedAt >= time_limit_ms) break;
-    const strategy = new RepeatingPatternStrategy({ ...candidate, ...settings, last_booking_date: horizonKey });
+    const strategy = createStrategy(candidate);
     const { strategy: recorder, decisions } = recordDecisions(strategy);
     const result = simulate(recorder, windDown);
     const value = result.valid && result.outstanding_liabilities <= EPS
@@ -287,7 +271,7 @@ export function planContinuous({
   result.continuous_outcome = {
     pattern: best.pattern, pattern_name: best.name, home_account_id: best.home,
     projection_date: horizonKey, projected_value: best.value,
-    annual_return: yearlyReturn(flows), steps,
+    annual_return: yearlyReturn(flows), fastest_growth: fastestGrowth(input, start, valuation), steps,
     checkpoints: [...CHECKPOINT_YEARS.map(count => ({ years: count, date: addPeriod(start, count + "y") }))
       .filter(item => item.date < horizon), { years: null, date: horizon }]
       .map(item => ({ years: item.years, date: formatISODate(item.date), value: value(item.date) })),

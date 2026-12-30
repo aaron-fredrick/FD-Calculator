@@ -11,7 +11,7 @@ All four currently supported strategies optimise the selected date range: maximi
 | **Greedy** | Immediate SPLIT / CONSOLIDATE / CARRY decisions. | Fast, deterministic baseline. | Heuristic; no proof |
 | **GSS** | Recursive SPLIT / CONSOLIDATE planning with liquidity-aware waits. | Recursive scoped plans with interim investments. | Heuristic; no proof |
 | **Absolute R** | Exhaustive branch-and-bound over the scoped decision space. | CLI-only exhaustive search and optimality proof on tractable scenarios. | Proven when search completes with valid bounds |
-| **Absolute R+** | Bounded layered beam search with local-branch and state controls. | Practical search when exhaustive exploration is too expensive. | Proven only when search completes without truncation |
+| **Absolute R+** | Exact search, Best value, payment matching, GSS and Greedy compared with a proven limit, then a beam search if a gap is left. | The recommended choice for almost every plan. | Proven when the plan reaches the limit; otherwise the largest possible gap is shown |
 
 ### Technical references
 

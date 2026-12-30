@@ -9,7 +9,7 @@ import {SimulationWorkerRunner,simulationFingerprint,catalogueFingerprint,create
 import {importCashPlan,importDate,intervalChoices} from "./scenario-import.js";
 import {animateRemoval,animateNewRows,animateEntrance,transitionStrategySettings,scrollElementIntoView} from "./motion.js";
 import {generateHtmlReport} from "../reporting/html.js";
-import {goalConfidence,continuousNote,percentage} from "../reporting/planned-modes.js";
+import {goalConfidence,continuousNote,percentage,rangeConfidence} from "../reporting/planned-modes.js";
 import {configurationForReport} from "../core/simulation-modes.js";
 const DATA_ROOT=new URL(import.meta.url).pathname.includes("/src/web/")?"../../data/":"../data/";
 const $=id=>document.getElementById(id),STORAGE_KEY="fd-cal:draft:v1",S={banks:{},index:{},keys:{},cache:new Map(),lastSimulationKey:null,accounts:[],inflows:[],outflows:[],customFees:[],url:null,raw:null,workerRunner:new SimulationWorkerRunner(),activeRunId:0,submissionSequence:0,isPreparing:false,formEditedWhileRunning:false,computeStartedAt:null,computeTimer:null};
@@ -36,7 +36,7 @@ function syncStrategySettings(strategy=$("strategy-choice").value){
  const gaml=strategy==="gaml";
  transitionStrategySettings(gaml?"gaml-settings-panel":greedy?"greedy-settings":"gss-settings");
  $("strategy-description").textContent=mode==="continuous"?PATTERN_NOTES[$("continuous-pattern").value]:mode==="goal"?GOAL_NOTES[strategy]:gaml
-  ?"Searches multiple future booking paths. Larger search limits increase runtime; a decision cap may prevent an optimality proof."
+  ?"Compares several planning methods and shows how close the plan is to the best possible. Best choice for most plans."
   :greedy
    ?"A fast heuristic that selects plans from the current state; it does not guarantee the best full-horizon result."
    :"Evaluates scoped split and consolidation plans while preserving liquidity for scheduled obligations. It does not prove global optimality.";
@@ -235,7 +235,7 @@ function results(r,c,html){
  const start=c.start.toISOString().slice(0,10),end=r.end_date.toISOString().slice(0,10);
  $("result-period").textContent=goal
   ? start+" — "+end+" · goal · "+r.strategy_name+" · "+(goal.achieved?(goal.stopping_reason==="goal_achieved_on_final_consolidation"?"reached only on final sweep ":"achieved ")+goal.achievement_date+" ("+goal.elapsed_days+" days)":"not reached · "+goal.stopping_reason)
-  : start+" — "+end+" · "+r.strategy_name;
+  : start+" — "+end+" · "+r.strategy_name+(r.range_outcome?" ("+r.range_outcome.planned_by+"). "+rangeConfidence(r.range_outcome):"");
  const balanceGoal=goal?.metric==="account_balance",continuous=r.continuous_outcome??null;
  if(balanceGoal)$("result-period").textContent="Goal reached on "+goal.achievement_date+", "+goal.elapsed_days+" days after you start. "+goalConfidence(goal);
  if(continuous)$("result-period").textContent="Repeat: "+continuous.steps.map(step=>step.option+" at "+(c.accounts.find(a=>a.id===step.account_id)?.label||step.account_id)).join("; ")+". "+continuousNote(continuous);

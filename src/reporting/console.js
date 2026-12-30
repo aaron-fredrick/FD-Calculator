@@ -1,5 +1,5 @@
 import { xirr } from "./xirr.js";
-import { continuousNote, goalConfidence, percentage } from "./planned-modes.js";
+import { continuousNote, goalConfidence, percentage, rangeConfidence } from "./planned-modes.js";
 
 const W=132;
 const RESET="\x1b[0m",BOLD="\x1b[1m",DIM="\x1b[2m";
@@ -68,6 +68,9 @@ export function formatSimulation(result,config,configPath,optionsPath,{color:use
  out.push("  Starting funds: "+money(start)+" LKR | Scheduled new money: "+money(inflows)+" LKR | Total planned capital: "+money(start+inflows)+" LKR");
  if(showEventTimeline)out.push(timelineText(result,useColor));
  if(result.decision_log?.length){} // The legacy decision log is opt-in; CLI disables it by default.
+ if(result.range_outcome){
+  out.push("",line("="),"  PLAN QUALITY",line("-"),summaryLine("Planned by",result.range_outcome.planned_by,C.booking,useColor),"  "+rangeConfidence(result.range_outcome));
+ }
  if(result.goal_outcome?.metric==="account_balance"){
   const g=result.goal_outcome,account=config.accounts.find(a=>a.id===g.account_id);
   out.push("",line("="),"  GOAL OUTCOME  [balance in "+(account?.label||g.account_id)+"]",line("-"));

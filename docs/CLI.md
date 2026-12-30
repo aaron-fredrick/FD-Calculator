@@ -5,7 +5,7 @@ The CLI runs the shared JavaScript financial engine and supports all four **scop
 ## Strategies
 
 - **Absolute R** — exhaustive branch-and-bound search. CLI-only.
-- **Absolute R+** — bounded layered beam search.
+- **Absolute R+** — compares several methods with a proven limit, then uses a bounded beam search if a gap is left.
 - **Greedy** — fast immediate-decision baseline.
 - **GSS** — recursive scoped planner.
 
@@ -54,7 +54,7 @@ npm run cli -- --strategy absolute-r-plus --beam-width 512 --max-local-branches 
 npm run cli -- --strategy absolute-r-plus --max-local-branches none --max-decisions none
 ```
 
-Absolute R+ reports expanded states, terminal leaves, bound/memo pruning, beam pruning, local-combination pruning, root-strategy diversity and whether optimality was proven. Any relevant truncation means the result is an incumbent rather than a global-optimality proof.
+These settings affect only the beam search, which runs when more than 0.1% could still be gained. Absolute R+ always reports which method made the plan and the most any other plan could add. When the beam search made the plan, its state and pruning counts are shown too.
 
 ## GSS settings
 

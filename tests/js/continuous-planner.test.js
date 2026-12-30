@@ -4,7 +4,8 @@ import { Account, FDOption, TransferFeeConfig } from "../../src/core/models.js";
 import { parseISODate } from "../../src/core/dates.js";
 import { formatSimulation } from "../../src/reporting/console.js";
 import { generateHtmlReport } from "../../src/reporting/html.js";
-import { effectiveAnnualYield, planContinuous } from "../../src/strategies/continuous-planner.js";
+import { effectiveAnnualYield } from "../../src/strategies/cash-value.js";
+import { planContinuous } from "../../src/strategies/continuous-planner.js";
 
 const START = "2027-01-04";
 const fd = (bank, period_str, annual_rate, min_amount = 1000, extra = {}) => new FDOption({
@@ -46,20 +47,20 @@ test("the chosen pattern is at least as good as repeating any single deposit", (
 test("accounts only use products from their own bank, and money moves when it pays", () => {
   const options = [fd("A", "6m", 8), fd("B", "6m", 11)];
   const rich = plan({ options, accounts: [account("a", "A", 500000), account("b", "B", 0)] });
-  assert.equal(rich.continuous_outcome.home_account_id, "b");
+  assert.ok(rich.bookings.every(booking => booking.account_id === "b"));
   for (const booking of rich.bookings) assert.equal(booking.option.bank_id, booking.bank_id);
   const costly = plan({ options, accounts: [account("a", "A", 5000), account("b", "B", 0)], fee: 2000 });
   assert.ok(costly.bookings.every(booking => booking.account_id === "a"));
 });
 
-test("building up to a better rate is used when it earns more", () => {
+test("money waits for a better rate when that earns more", () => {
   const inflows = Object.fromEntries(Array.from({ length: 24 }, (_, index) =>
     [new Date(Date.UTC(2027, 1 + index, 4)).toISOString().slice(0, 10), { main: 30000 }]));
   const options = [fd("A", "2y", 6, 10000), fd("A", "1m", 5, 10000), fd("A", "1y", 14, 60000)];
   const { continuous_outcome: outcome } = plan({ options, accounts: [account("main", "A", 0)], inflows, end: "2032-01-04" });
   const value = key => outcome.compared.find(item => item.pattern === key).value;
-  assert.equal(outcome.pattern, "build_up");
   assert.ok(value("build_up") > value("maturity_roll"));
+  assert.ok(value("best_value") >= value("build_up"));
 });
 
 test("strict outflows are paid and impossible ones are explained", () => {
@@ -80,6 +81,13 @@ test("the choice does not depend on where deposits stand on the projection date"
   }
 });
 
+test("growth never passes the fastest possible, and one large account comes close to it", () => {
+  const options = [fd("A", "1m", 9), fd("A", "200d", 11.5), fd("A", "1y", 11.6), fd("A", "5y", 12)];
+  const { continuous_outcome: outcome } = plan({ options, accounts: [account("main", "A", 1000000)], end: "2057-01-04" });
+  assert.ok(outcome.annual_return <= outcome.fastest_growth + 1e-4);
+  assert.ok(outcome.annual_return >= outcome.fastest_growth - 2e-4);
+});
+
 test("no deposit opens after the projection date and every open one matures in the report", () => {
   const result = plan({ options: [fd("A", "7m", 10)], accounts: [account("main", "A", 100000)], end: "2032-01-04" });
   assert.ok(result.bookings.every(booking => booking.start < new Date("2032-01-04") && booking.end <= result.end_date));
@@ -95,7 +103,7 @@ test("continuous reports show the pattern and its comparison", () => {
     fee_config: new TransferFeeConfig(), inflow_summaries: [], outflow_summaries: [], bank_registry: {}
   };
   const html = generateHtmlReport(result, config);
-  assert.match(html, /Best repeating pattern · Roll at maturity/);
+  assert.match(html, /Best repeating pattern · Best value/);
   assert.match(html, /Patterns compared/);
   assert.match(formatSimulation(result, config, "c", "o", { color: false }), /CONTINUOUS PLAN/);
   assert.throws(() => plan({ options: [fd("A", "7m", 10)], accounts, pattern: "other" }), /Unknown continuous pattern/);

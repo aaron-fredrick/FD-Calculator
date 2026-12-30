@@ -23,7 +23,7 @@ This page describes the main runtime boundaries and responsibilities of the shar
 
 The Node.js CLI and GitHub Pages web application use the same JavaScript calculation engine. Environment-specific work belongs in adapters: core and strategy modules should not depend on the DOM, Node-only APIs or environment-specific file access.
 
-The web application exposes Greedy, GSS and Absolute R+ for scoped date-range simulations. Absolute R remains CLI-only for internal verification and testing. Goal and continuous modes run through `src/strategies/plan-simulation.js`.
+The web application exposes Greedy, GSS and Absolute R+ for scoped date-range simulations. Absolute R remains CLI-only for internal verification and testing. Goal mode, continuous mode and Absolute R+ run through `src/strategies/plan-simulation.js`.
 
 ## Simulation lifecycle
 
@@ -44,7 +44,7 @@ See [the simulation lifecycle reference](../SIMULATION-LIFECYCLE.md).
 Production strategies expose `createSession(context)`; they do not expose a `simulate(input)` execution method. A session consumes read-only planning views and returns immutable decision signals. It does not own actual event processing, settlement, booking/transfer execution or result construction.
 
 - **Greedy** uses `pickDailyGreedyPlan()` to make local SPLIT/CONSOLIDATE/CARRY decisions from the current view.
-- **Absolute R+** retains bounded beam search and diagnostics, then emits its selected path as session decisions.
+- **Absolute R+** compares complete simulations of its fast methods in `src/strategies/range-planner.js`. If a gap is left, its bounded beam search emits its selected path as session decisions.
 - **Absolute R** retains exhaustive branch-and-bound search, then emits its selected path as session decisions.
 - **GSS** retains recursive scoped planning, forecast contraction and interim-plan exploration in a private hypothetical planner, then emits its selected decision path.
 

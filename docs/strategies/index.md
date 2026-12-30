@@ -11,7 +11,7 @@ The supported strategies optimise the selected start and end dates. Their curren
 - [Greedy](/strategies/GREEDY) — local SPLIT/CONSOLIDATE/CARRY decisions and option-selection rules.
 - [GSS](/strategies/GSS) — recursive scoped planning, liquidity-aware waiting and candidate ordering.
 - [Absolute R](/strategies/ABSOLUTE) — exhaustive scoped branch-and-bound search and optimality proof conditions.
-- [Absolute R+](/strategies/ABSOLUTE-PLUS) — bounded scoped search, controls and search diagnostics.
+- [Absolute R+](/strategies/ABSOLUTE-PLUS) — compares every method with a proven limit, then searches further if needed.
 
 ### Benchmark
 
