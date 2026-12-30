@@ -3,6 +3,7 @@ import { BestValueStrategy } from "./best-value.js";
 import { effectiveAnnualYield } from "./cash-value.js";
 import { planContinuous, RepeatingPatternStrategy } from "./continuous-planner.js";
 import { parseISODate } from "../core/dates.js";
+import { shortlistCompanies } from "../core/finance-companies.js";
 import { FDOptionManager } from "../fd-options/index.js";
 import { planGoal } from "./goal-planner.js";
 import { planRange } from "./range-planner.js";
@@ -59,7 +60,7 @@ const planningSettings = config => ({
 export function runRangeSimulation(input, config) {
   const settings = planningSettings(config);
   const result = planRange({
-    input, settings, time_limit_ms: config.gaml_settings?.time_limit_ms ?? 0,
+    input, shortlist: shortlistCompanies(input, config.finance_company_account_ids), settings, time_limit_ms: config.gaml_settings?.time_limit_ms ?? 0,
     strategies: [
       ...bestValueStrategies(input, settings),
       new GSSStrategy({ ...settings, ...config.gss_settings }), new GreedyStrategy({ ...settings, ...config.greedy_settings })
@@ -75,10 +76,14 @@ export function runRangeSimulation(input, config) {
 export function runPlannedSimulation(input, config) {
   const settings = planningSettings(config);
   const time_limit_ms = config.gaml_settings?.time_limit_ms ?? 0;
+  const shortlist = shortlistCompanies(input, config.finance_company_account_ids);
   if (config.simulation.mode === "goal") {
     return planGoal({
-      input, target: config.simulation.goal.target, time_limit_ms, ...goalStrategies(input, config, settings)
+      input, shortlist, target: config.simulation.goal.target, time_limit_ms, ...goalStrategies(shortlist, config, settings)
     });
   }
-  return planContinuous({ input, settings, pattern: config.simulation.continuous.pattern, time_limit_ms });
+  return planContinuous({
+    input: shortlist, optional_homes: config.finance_company_account_ids, settings,
+    pattern: config.simulation.continuous.pattern, time_limit_ms
+  });
 }

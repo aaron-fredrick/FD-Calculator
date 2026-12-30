@@ -325,13 +325,40 @@ test("scenario data is only rendered where Clarity session replay masks it", asy
   expect(await exposed(values)).toEqual([]);
 });
 
+test("finance companies are off by default, can be chosen, and are remembered", async ({ page }) => {
+  await page.goto("/web/");
+  await expect(page.locator("#accounts-list .account")).toHaveCount(1);
+  const include = page.locator("#include-finance-companies"), choice = page.locator("#finance-company-choice");
+  await expect(include).not.toBeChecked();
+  await expect(choice).toBeHidden();
+  await expect(page.locator("#accounts-list [data-bank] option[value=LK_LB_FINANCE]")).toHaveCount(0);
+
+  await include.check();
+  await expect(page.locator("#finance-company-count")).toHaveText("28 of 28 selected");
+  await page.locator(".company-choice summary").click();
+  await expect(page.locator("#finance-company-list input:checked")).toHaveCount(28);
+  await expect(page.locator("#finance-company-list input:disabled")).toHaveCount(2);
+  await page.locator("#clear-all-companies").click();
+  await expect(page.locator("#finance-company-count")).toHaveText("0 of 28 selected");
+  await page.getByRole("checkbox", { name: "LB Finance PLC" }).check();
+
+  await page.reload();
+  await expect(include).toBeChecked();
+  await expect(page.locator("#finance-company-count")).toHaveText("1 of 28 selected");
+  await page.locator("#accounts-list [data-balance]").fill("500000");
+  await page.locator("#run").click();
+  await expect(page.locator("#plan-summary")).toContainText("This plan uses LB Finance PLC.", { timeout: 45000 });
+  await expect(page.locator("#error")).toBeHidden();
+});
+
 test("importing a scenario keeps its schedules, dates, fees and limits", async ({ page }) => {
   await page.goto("/web/");
   await expect(page.locator("#accounts-list .account")).toHaveCount(1);
   const [first, second] = await page.locator("#accounts-list [data-bank] option:not([disabled])")
     .evaluateAll(options => options.map(option => option.value));
   const customFees = [{ from_bank_id: first, to_bank_id: second, amount: 999 }];
-  const draft = () => page.evaluate(() => JSON.parse(localStorage.getItem("fd-cal:draft:v1")));
+  const draft = () => page.evaluate(() => Object.assign({}, ...Object.keys(localStorage)
+    .filter(key => key.startsWith("fd-cal:draft:v2:")).map(key => JSON.parse(localStorage.getItem(key)))));
   await page.locator("#config-file").setInputFiles({
     name: "scenario.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({
       strategy: "greedy",

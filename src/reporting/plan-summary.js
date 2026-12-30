@@ -1,4 +1,5 @@
 import { CUMULATIVE, INSTALLMENT } from "../core/models.js";
+import { DEPOSIT_INSURANCE_LIMIT, isFinanceCompany } from "../core/finance-companies.js";
 import { percentage } from "./planned-modes.js";
 
 const DAY_MS = 86_400_000, EPS = 0.005;
@@ -111,6 +112,50 @@ function transfersOn(events) {
   });
 }
 
+const listed = names => new Intl.ListFormat("en-GB").format(names);
+
+/** What a deposit is worth just before money is paid on `date`: principal plus the interest earned since the last payout. */
+function valueBefore(date, booking) {
+  let previous = dayOf(booking.start);
+  if (date <= previous) return 0;
+  for (const [index, flow] of booking.cash_flows.entries()) {
+    const paid = dayOf(flow.date);
+    if (date <= paid) {
+      const interest = flow.amount - (index === booking.cash_flows.length - 1 ? booking.principal : 0);
+      return booking.principal + interest * daysApart(previous, date) / daysApart(previous, paid);
+    }
+    previous = paid;
+  }
+  return 0;
+}
+
+/** The most these deposits hold together at any time. Their value only falls when one pays out, so those days decide. */
+function mostHeld(bookings) {
+  const payouts = new Set(bookings.flatMap(booking => booking.cash_flows.map(flow => dayOf(flow.date))));
+  return Math.max(...[...payouts].map(date => bookings.reduce((sum, booking) => sum + valueBefore(date, booking), 0)));
+}
+
+/** What to know before putting money in finance companies. */
+function companyNotices(bookings, config) {
+  const companies = new Map(config.accounts.filter(account => isFinanceCompany(config.bank_registry?.[account.bank_id]))
+    .map(account => [account.id, account.bank_id]));
+  const held = new Map();
+  for (const booking of bookings) {
+    const bank = companies.get(booking.account_id);
+    if (bank) held.set(bank, [...(held.get(bank) ?? []), booking]);
+  }
+  if (!held.size) return [];
+  const names = [...held.keys()].map(bank => config.bank_registry[bank].name);
+  const over = [...held].map(([bank, list]) => ({ name: config.bank_registry[bank].name, most: mostHeld(list) }))
+    .filter(item => item.most > DEPOSIT_INSURANCE_LIMIT + EPS)
+    .map(item => item.name + " (up to LKR " + amount(item.most) + ")");
+  return [
+    "This plan uses " + listed(names) + ". Open an account with " + (names.length > 1 ? "each company" : "the company") + " before your first deposit there.",
+    ...(over.length ? ["Deposit insurance covers up to LKR " + DEPOSIT_INSURANCE_LIMIT.toLocaleString("en-LK") +
+      " per person at each company, including interest earned so far. This plan goes above that at " + listed(over) + "."] : [])
+  ];
+}
+
 /**
  * Everything a person needs to follow a finished plan, in plain words.
  * Ongoing plans stop at the projection date, because later dates only let deposits mature.
@@ -119,11 +164,12 @@ export function planSummary(result, config) {
   const names = new Map(config.accounts.map(account => [account.id, account.label || account.id]));
   const name = id => names.get(id) ?? id;
   const last = result.continuous_outcome?.projection_date ?? dayOf(result.end_date);
-  const deposits = result.bookings.map(booking => ({
+  const planned = result.bookings.filter(booking => dayOf(booking.start) <= last);
+  const deposits = planned.map(booking => ({
     account_id: booking.account_id, account: name(booking.account_id), principal: booking.principal,
     rate: booking.option.annual_rate, product: productName(booking.option),
     payout: payoutText(booking.option), start: dayOf(booking.start), end: dayOf(booking.end)
-  })).filter(deposit => deposit.start <= last).sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
+  })).sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
 
   const days = new Map();
   for (const event of Object.values(result.timeline).flat()) {
@@ -149,5 +195,5 @@ export function planSummary(result, config) {
     text: "Leave your money where it is",
     detail: "There is nothing to open or move until " + plainDate(steps[0].date) + "."
   }] });
-  return { headline: headline(result, config), deposits, steps };
+  return { headline: headline(result, config), notices: companyNotices(planned, config), deposits, steps };
 }

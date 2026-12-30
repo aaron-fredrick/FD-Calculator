@@ -37,6 +37,27 @@ Rates were last checked against each bank's own pages on 28 December 2026.
 
 Rates retain their source effective dates and minimum-deposit values in the CSV rows. They should be checked against the linked bank schedule before an actual placement.
 
+### Finance companies
+
+Rates were last checked on 30 December 2026. Only senior rates that beat the same company's general rate are stored. They are used when both **Include senior citizen FDs** and **Include finance companies** are on.
+
+| Company | Published age rule | Senior products | Source |
+| --- | --- | --- | --- |
+| Abans Finance | Over 60 | 16 | [Rate page](https://abansfinance.lk/services/fixed-deposits/) |
+| Alliance Finance | Over 60 | 24 | [Rate page](https://www.alliancefinance.lk/investments/fixed-deposits/) |
+| CBC Finance | 60 and above | 18 | [Rate page](https://cbcfinance.lk/tariffs-rates/) |
+| Citizens Development Business Finance | 60 and above | 2 | [Rate page](https://www.cdb.lk/rates-tariffs) |
+| Fintrex Finance | Over 60 | 14 | [Rate page](https://fintrexfinance.com/en/products-and-services/fixed-deposit/) |
+| Janashakthi Finance | Over 60 | 20 | [Rate page](https://www.janashakthifinance.lk/services/fixed-deposits/) |
+| Sarvodaya Development Finance | 60 and above | 13 | [Rate page](https://www.sarvodayafinance.lk/en/products/fixed-deposits) |
+| Singer Finance | 60 and above | 39 | [Rate page](https://www.singerfinance.com/products/fixed-deposit/standard-fixed-deposits) |
+| Siyapatha Finance | 60 and above | 16 | [Rate page](https://www.siyapatha.lk/fixed-deposits/) |
+| Softlogic Finance | 60 and above | 14 | [Rate page](https://softlogicfinance.lk/fixed-deposit-rates/) |
+| UB Finance | 60 and above | 8 | [Rate page](https://www.ubf.lk/sec/2_fixed_deposits.php) |
+| Vallibel Finance | Over 60 | 16 | [Rate page](https://vallibelfinance.com/services/fixed-deposits/) |
+
+AMW Capital Leasing, Asia Asset, Assetline, HNB Finance, Lanka Credit and Business, LB Finance, Mahindra Ideal, MBSL, Mercantile Investments, PMF, Richard Pieris and SMB publish senior rates without stating the age limit, so those rates are held back. Commercial Credit only says it "may consider" a higher rate. Dialog Finance and Senkadagala pay seniors the general rate.
+
 ## Identified products not yet added as simulated rate rows
 
 Each of these has a published rate or age rule, but at least one condition is missing. The figures are in the research ledger.

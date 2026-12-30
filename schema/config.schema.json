@@ -124,6 +124,32 @@
     "simulation": {
       "$ref": "#/$defs/simulation"
     },
+    "finance_companies": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "include": {
+          "type": "boolean",
+          "default": false,
+          "description": "Let the plan open FDs at licensed finance companies, even without an account there."
+        },
+        "excluded": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "default": [],
+          "description": "IDs of finance companies to leave out. Companies not listed here are used when include is true."
+        }
+      },
+      "default": {
+        "include": false,
+        "excluded": []
+      },
+      "description": "Optional finance companies. IDs are banks.csv rows with bank_type finance_company."
+    },
     "fd_eligibility": {
       "type": "object",
       "additionalProperties": false,
