@@ -11,7 +11,7 @@ Open the [FD Cal web application](https://aaron-fredrick.github.io/FD-Calculator
 The web configurator follows four stages:
 
 1. **Investment window** — set the start and end dates. Deposits that cannot mature within the selected window are excluded.
-2. **Bank accounts** — select the banks and enter only the amount allocated to this plan, not the full bank-account balance. Choose the consolidation account that receives the portfolio's remaining cash for final valuation. This is not an executable transfer. Under **FD products**, choose what each account may use: standard FDs only, standard and eFDs, or eFDs only. An eFDs-only account needs a bank with eFDs in the catalogue.
+2. **Bank accounts** — select the banks and enter only the amount allocated to this plan, not the full bank-account balance. Choose the consolidation account that receives the portfolio's remaining cash for final valuation. This is not an executable transfer. Under **Which FDs can this account open?**, choose **Standard only**, **Both** or **eFDs only**. An eFDs-only account needs a bank with eFDs in the catalogue.
 3. **Cash-flow plans** — add recurring or date-specific inflows and outflows. Specific dates use `YYYY-MM-DD`, separated by commas, and must fall within the investment window. Outflow policies mean:
    - **Strict:** the simulation is invalid if the account cannot pay the full amount.
    - **Defer:** carry the unpaid amount forward.
@@ -33,7 +33,13 @@ Read the [strategy guide](/STRATEGIES) before comparing results. Outcomes depend
 
 ## Understand the result
 
-The in-app result is deliberately concise: gross interest, AIT withheld, transfer fees, net interest, final value and capital invested. It is not intended to duplicate the full event history.
+**Your plan** starts with the answer: the balance you could have, or the date you could reach your goal. Goals without withdrawals are also compared with saving the same money without FDs.
+
+- **Your deposits** shows when each deposit opens and matures, coloured by account. Long plans show the first 12.
+- **What to do and when** lists each transfer and deposit by date, with its amount, rate and maturity date.
+- **Full breakdown** lists gross interest, AIT withheld, transfer fees and the other totals.
+
+The app follows your device's light or dark setting. Use **Theme** in the header to choose one yourself; the report has the same choice, and always prints in light colours.
 
 Use **Download HTML report** or **Open report** for the full inspection record: selected FD bookings, account movements, cash-flow schedules, maturities, performance charts and the event ledger. The generated HTML report is standalone and can be opened offline without fetching external fonts, scripts or chart assets.
 

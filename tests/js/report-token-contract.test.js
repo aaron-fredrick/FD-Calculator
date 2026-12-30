@@ -8,9 +8,10 @@ import { SimResult } from "../../src/core/results.js";
 
 test("embedded report brand tokens exactly match canonical tokens.css", () => {
   const source = readFileSync(new URL("../../src/brand/tokens.css", import.meta.url), "utf8");
-  const canonicalRoot = source.match(/:root\s*\{[\s\S]*?\}/)?.[0];
-  assert.ok(canonicalRoot);
-  assert.equal(REPORT_BRAND_TOKENS, canonicalRoot);
+  const dark = source.match(/:root\s*\{[\s\S]*?\}/)?.[0];
+  const light = source.match(/:root\[data-theme="light"\]\s*\{[\s\S]*?\}/)?.[0];
+  assert.ok(dark && light);
+  assert.equal(REPORT_BRAND_TOKENS, (dark + "\n" + light).replace(/\r\n/g, "\n"));
   assert.ok(REPORT_CSS.startsWith(REPORT_BRAND_TOKENS));
   assert.match(REPORT_CSS, /--fd-font-sans/);
   assert.match(REPORT_CSS, /--fd-radius-card/);
