@@ -1,4 +1,5 @@
 import { Booking, SimResult } from "../core/results.js";
+import { isPlannedMode } from "../core/simulation-modes.js";
 
 function canonicalize(value) {
   if (value instanceof Date) return value.toISOString();
@@ -125,9 +126,11 @@ function defaultWorkerFactory() {
  * share the active Promise; a changed fingerprint terminates obsolete work.
  */
 export class SimulationWorkerRunner {
-  constructor({ workerFactory = defaultWorkerFactory, watchdogGraceMs = 5000 } = {}) {
+  constructor({ workerFactory = defaultWorkerFactory, watchdogGraceMs = 5000, plannedGraceMs = 30000 } = {}) {
     this.workerFactory = workerFactory;
     this.watchdogGraceMs = watchdogGraceMs;
+    // Goal and continuous modes check the time only between complete simulations.
+    this.plannedGraceMs = plannedGraceMs;
     this.active = null;
     this.completed = null;
     this.nextId = 1;
@@ -190,7 +193,7 @@ export class SimulationWorkerRunner {
             const error = new Error("The simulation worker exceeded the configured search time limit plus its safety grace period.");
             error.name = "TimeoutError";
             entry.settle(rejectRun, error);
-          }, timeLimitMs + this.watchdogGraceMs);
+          }, timeLimitMs + (isPlannedMode(payload?.simulation?.mode) ? this.plannedGraceMs : this.watchdogGraceMs));
         }
         if (entry.handshakeTimer !== null) {
           clearTimeout(entry.handshakeTimer);

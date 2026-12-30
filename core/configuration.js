@@ -2,6 +2,9 @@ import { Account, FDOption, TransferFeeConfig, AIT_RATE } from "./models.js";
 import { addPeriod, formatISODate, parseISODate, parsePeriod } from "./dates.js";
 import { validateConfigurationShape } from "./config-schema.js?v=gss-settings-2";
 
+// Goal and continuous modes run many simulations, so they stop after 30 seconds by default.
+const PLANNED_TIME_LIMIT_MS = 30_000;
+
 function finiteNonNegative(value, field) {
   const number = Number(value);
   if (!Number.isFinite(number) || number < 0) throw new RangeError(`${field} must be finite and non-negative.`);
@@ -103,15 +106,19 @@ export function validateConfiguration(raw, { bankRegistry, bankKeyById, options,
   const simulationMode = simulation.mode ?? "scoped";
   const start = resolveDate(investment.start_date, { today });
   let end;
-  let goal = null;
+  let goal = null, continuous = null;
   if (simulationMode === "goal") {
-    goal = { metric: simulation.goal.metric, target: simulation.goal.target };
+    goal = { metric: "account_balance", target: simulation.goal.target };
     end = addPeriod(start, "30y");
+  } else if (simulationMode === "continuous") {
+    continuous = {
+      pattern: simulation.continuous?.pattern ?? "auto", projection: simulation.continuous?.projection ?? "10y"
+    };
+    end = addPeriod(start, continuous.projection);
   } else {
     end = resolveDate(investment.end_date, { investmentStart: start, today });
   }
   if (end < start) throw new RangeError("Investment end date is before investment start date.");
-  if (simulationMode === "goal" && end.getTime() === start.getTime()) throw new RangeError("Goal safety horizon must be after the investment start date.");
   if (!raw.accounts || typeof raw.accounts !== "object" || Array.isArray(raw.accounts) || !Object.keys(raw.accounts).length) throw new TypeError("accounts must be a non-empty object keyed by account ID.");
 
   const accounts = [];
@@ -182,7 +189,7 @@ export function validateConfiguration(raw, { bankRegistry, bankKeyById, options,
   if (typeof actualLeapYear !== "boolean") throw new TypeError("actual_leap_year must be boolean.");
   const aitEnabled = raw.ait_enabled ?? true;
   if (typeof aitEnabled !== "boolean") throw new TypeError("ait_enabled must be boolean.");
-  const strategy = String(raw.strategy ?? "absolute").trim().toLowerCase();
+  const strategy = String(raw.strategy ?? (simulationMode === "scoped" ? "absolute" : "gaml")).trim().toLowerCase();
   if (!["absolute", "greedy", "gaml", "gss"].includes(strategy)) throw new RangeError(`Unsupported strategy ${strategy}.`);
   const gamlRaw = raw.gaml_settings ?? raw.gaml ?? raw.strategy_settings?.gaml ?? {};
   if (!gamlRaw || typeof gamlRaw !== "object" || Array.isArray(gamlRaw)) throw new TypeError("gaml_settings must be an object.");
@@ -203,7 +210,8 @@ export function validateConfiguration(raw, { bankRegistry, bankKeyById, options,
     beam_width: positiveInteger(gamlRaw.beam_width, "gaml_settings.beam_width", 256),
     max_local_branches: positiveInteger(gamlRaw.max_local_branches, "gaml_settings.max_local_branches", 128, true),
     max_decisions: positiveInteger(gamlRaw.max_decisions ?? gamlRaw.state_cap, "gaml_settings.max_decisions", null, true),
-    time_limit_ms: nonNegativeInteger(gamlRaw.time_limit_ms, "gaml_settings.time_limit_ms", 0)
+    time_limit_ms: nonNegativeInteger(gamlRaw.time_limit_ms, "gaml_settings.time_limit_ms",
+      simulationMode === "scoped" ? 0 : PLANNED_TIME_LIMIT_MS)
   };
   const greedyRaw = raw.greedy_settings ?? raw.greedy ?? raw.strategy_settings?.greedy ?? {};
   const greedySettings = {
@@ -215,7 +223,7 @@ export function validateConfiguration(raw, { bankRegistry, bankKeyById, options,
     small_period_days: positiveInteger(gssRaw.small_period_days, "gss_settings.small_period_days", 30)
   };
   return {
-    start, end, simulation: { mode: simulationMode, goal }, accounts, accountIds, bankIds, options: eligibleOptions, fd_eligibility: { include_senior: fdEligibility.include_senior === true, include_minor: fdEligibility.include_minor === true }, consolidation_account_id: consolidationAccountId,
+    start, end, simulation: { mode: simulationMode, goal, ...(continuous ? { continuous } : {}) }, accounts, accountIds, bankIds, options: eligibleOptions, fd_eligibility: { include_senior: fdEligibility.include_senior === true, include_minor: fdEligibility.include_minor === true }, consolidation_account_id: consolidationAccountId,
     inflow_schedule: inflows.schedule, inflow_summaries: inflows.summaries,
     outflow_schedule: outflows.schedule, outflow_summaries: outflows.summaries,
     fee_config: feeConfig, strategy, gaml_settings: gamlSettings, greedy_settings: greedySettings, gss_settings: gssSettings, compound,

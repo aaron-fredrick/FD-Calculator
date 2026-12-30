@@ -89,6 +89,7 @@ function strictShortfall(cash, movements, until) {
  * cash may first be used by a flexible outflow.
  */
 export function requiredCashReserve(movements = [], until = null) {
+  if (!movements.some(movement => movement.strict > 0)) return 0;
   let reserve = 0;
   for (let pass = 0; pass < RESERVE_PASS_LIMIT; pass++) {
     const shortfall = strictShortfall(reserve, movements, until);

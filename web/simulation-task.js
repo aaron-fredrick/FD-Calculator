@@ -1,8 +1,9 @@
 import { Account, FDOption, TransferFeeConfig } from "../core/models.js";
 import { Booking } from "../core/results.js";
 import { GreedyStrategy } from "../strategies/greedy.js";
-import { AbsolutePlusStrategy } from "../strategies/absolute-plus.js";
 import { GSSStrategy } from "../strategies/gss.js";
+import { isPlannedMode } from "../core/simulation-modes.js";
+import { runPlannedSimulation, runRangeSimulation } from "../strategies/plan-simulation.js";
 import { SimulationEngine } from "../core/simulation.js";
 
 /** Execute the existing shared engine with worker-rehydrated domain objects. */
@@ -31,12 +32,12 @@ export function runSimulationTask(payload) {
     ait_enabled: config.ait_enabled,
     ait_rate: config.ait_rate
   };
-  const strategy = config.strategy === "greedy"
+  const createStrategy = () => config.strategy === "greedy"
     ? new GreedyStrategy({ ...settings, ...config.greedy_settings })
-    : config.strategy === "gss"
-      ? new GSSStrategy({ ...settings, ...config.gss_settings })
-      : new AbsolutePlusStrategy({ ...settings, ...config.gaml_settings });
-  const result = new SimulationEngine().run(strategy, input);
+    : new GSSStrategy({ ...settings, ...config.gss_settings });
+  const result = isPlannedMode(config.simulation?.mode) ? runPlannedSimulation(input, config)
+    : config.strategy === "gaml" ? runRangeSimulation(input, config)
+    : new SimulationEngine().run(createStrategy(), input);
   if (!result.valid) {
     throw new Error("The strategy could not satisfy one or more strict outflows. Review amounts, dates and payment policies.");
   }
