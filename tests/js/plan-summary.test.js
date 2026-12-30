@@ -67,6 +67,16 @@ test("money in another account counts only after its transfer fee", () => {
   assert.equal(dateWithoutDeposits(79976, config), "2027-02-15");
 });
 
+test("transfer fees are explained even when no deposit fits", () => {
+  const { input, config } = scenario({ months: 0 });
+  config.accounts[1].balance = 1000;
+  const result = runRangeSimulation(input, config);
+  const { headline } = planSummary(result, config);
+  assert.equal(result.bookings.length, 0);
+  assert.equal(headline.value, "LKR 975.00");
+  assert.match(headline.detail, /You put in 1,000\.00\. No deposit fits .+ Transfer fees take 25\.00\.$/);
+});
+
 test("ongoing plans list no steps after the projection date", () => {
   const { input, config } = scenario({ end: "2028-01-30", months: 11, simulation: { mode: "continuous", continuous: { pattern: "auto" } } });
   const result = runPlannedSimulation(input, config);

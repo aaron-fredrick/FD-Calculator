@@ -91,7 +91,8 @@ function headline(result, config) {
     lead: "On " + plainDate(result.end_date) + " you could have", value: "LKR " + amount(total),
     detail: "You put in " + amount(result.contributed_capital) + (result.bookings.length
       ? profit >= 0 ? " and earn " + amount(profit) + costs(result) + "." : " and lose " + amount(-profit) + costs(result) + "."
-      : ". No deposit fits this plan, so your money earns nothing.") +
+      : ". No deposit fits this plan, so your money earns nothing." +
+        (result.total_transfer_fees > EPS ? " Transfer fees take " + amount(result.total_transfer_fees) + "." : "")) +
       (withdrawn > EPS ? " Withdrawals of " + amount(withdrawn) + " are already taken out." : "") +
       (unpaid > EPS ? " Another " + amount(unpaid) + " of withdrawals could not be paid." : "")
   };
