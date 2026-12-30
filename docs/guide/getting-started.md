@@ -4,7 +4,7 @@ FD Cal has two entry points: the browser application for interactive scenarios a
 
 ## Use the web application
 
-Open the [FD Cal web application](https://aaron-fredrick.github.io/FD-Calculator/web/). The browser runs the shared JavaScript calculation engine in a background worker, keeping the page responsive during expensive optimisation. A scenario draft is saved locally in this browser; account data is not uploaded.
+Open the [FD Cal web application](https://aaron-fredrick.github.io/FD-Calculator/web/). The browser runs the shared JavaScript calculation engine in a background worker, keeping the page responsive during expensive optimisation. A scenario draft, including your choice of finance companies, is saved locally in this browser; account data is not uploaded.
 
 ## Configure a scenario
 
@@ -16,7 +16,7 @@ The web configurator follows four stages:
    - **Strict:** the simulation is invalid if the account cannot pay the full amount.
    - **Defer:** carry the unpaid amount forward.
    - **Best effort:** pay what is available and carry any remainder forward.
-4. **Strategy and assumptions** — choose a supported strategy, review transfer-fee defaults, age-segmented product inclusion, AIT, compounding and leap-year assumptions.
+4. **Strategy and assumptions** — choose a supported strategy, review transfer-fee defaults, age-segmented product inclusion, [finance companies](../reference/finance-companies.md), AIT, compounding and leap-year assumptions.
 
 The senior/minor switches add products with bank-published age conditions to the candidate set. They do not verify a depositor's age or guarantee eligibility. Where a booked product has catalogue age/guardian conditions, the standalone report displays those conditions for manual bank verification.
 
