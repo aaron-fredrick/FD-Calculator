@@ -529,3 +529,51 @@ test("the result says what it compared and what other banks would change", async
   await expect(page.locator("#bank-comparison")).toContainText(/could leave you with LKR [\d,.]+ more/, { timeout: 25000 });
   await expect(page.locator("#run")).toHaveText("Find my best plan");
 });
+
+test("the rates page filters, sorts and keeps the amount out of the address", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto("/web/");
+  await page.locator("#privacy-reject").click();
+  await page.locator(".topbar").getByRole("link", { name: "Compare rates" }).click();
+  await expect(page.locator("#rates-count")).toContainText(/Best FD from each of \d+ places/);
+  const returns = () => page.locator("#rates-body td:nth-child(4)").allInnerTexts().then(list => list.map(parseFloat));
+  const best = await returns();
+  expect(best).toEqual(best.toSorted((a, b) => b - a));
+
+  await page.getByRole("radio", { name: "Banks", exact: true }).check();
+  await expect(page.locator("#rates-body")).not.toContainText("Finance company");
+  await page.getByLabel("Interest paid").selectOption("monthly");
+  await expect(page.locator("#rates-body tr").first()).toContainText("a month");
+  await page.getByLabel("Your deposit (LKR)").fill("777000");
+  await expect(page.locator("#rates-note")).toContainText("LKR 777,000");
+  expect(page.url()).toContain("payout=monthly&place=bank");
+  expect(page.url()).not.toContain("777");
+
+  await page.getByRole("button", { name: "Bank or company" }).click();
+  await expect(page.locator("th[aria-sort=ascending]")).toContainText("Bank or company");
+  await page.reload();
+  await expect(page.getByLabel("Interest paid")).toHaveValue("monthly");
+  await page.getByLabel("Your deposit (LKR)").fill("1");
+  await expect(page.locator("#rates-count")).toHaveText("No FDs match");
+  expect(errors).toEqual([]);
+
+  await page.reload();
+  await expect(page.locator("#rates-body tr").first()).toBeVisible();
+  // Fonts differ between devices, so check with a wide one too.
+  for (const font of ["", "* { font-family: Verdana, 'DejaVu Sans', sans-serif !important; }"]) {
+    if (font) await page.addStyleTag({ content: font });
+    for (const width of [320, 375, 621, 851, 961, 1280]) {
+      await page.setViewportSize({ width, height: 740 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), "at " + width).toBeLessThanOrEqual(0);
+    }
+  }
+});
+
+test("the header never pushes the page sideways", async ({ page }) => {
+  await page.goto("/web/");
+  for (const width of [1200, 1000, 860, 700, 621]) {
+    await page.setViewportSize({ width, height: 740 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), "at " + width).toBeLessThanOrEqual(0);
+  }
+});

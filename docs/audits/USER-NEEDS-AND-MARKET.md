@@ -9,7 +9,7 @@ description: What Sri Lankan depositors ask about fixed deposits, how FD Cal com
 
 ## Fixes made since
 
-These were fixed after the audit, on the `fix/clearer-results` branch. The findings below describe the app before them.
+These were fixed after the audit. The findings below describe the app before them.
 
 | Finding | Change |
 |---|---|
@@ -17,6 +17,7 @@ These were fixed after the audit, on the `fix/clearer-results` branch. The findi
 | UX-03 | The tax setting says who can give a self-declaration, with the form |
 | UX-04 | Plans and reports mark assumed minimums. The real minimums are still missing |
 | DOC-01 | Light mode links in the docs use the darker blue |
+| UX-02 | A [rates page](https://aaron-fredrick.github.io/FD-Calculator/web/rates.html) compares every published rate, before and after tax, with the date each was checked |
 | Insurance | The warning covers banks as well as finance companies |
 
 ## Summary
