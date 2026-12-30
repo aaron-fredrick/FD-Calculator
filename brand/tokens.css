@@ -12,6 +12,7 @@
   --fd-color-panel-inset: #0e141d;
   --fd-color-border: #293445;
   --fd-color-border-strong: #344256;
+  --fd-color-control-border: #6b7d95;
 
   /* Text */
   --fd-color-text: #e8edf5;
@@ -29,6 +30,24 @@
   --fd-color-danger: #ef7777;
   --fd-color-warning: #e9ad58;
   --fd-color-strategy: #bd93f9;
+  --fd-color-danger-surface: #21171c;
+
+  /* Main action button */
+  --fd-color-action: #56b4e9;
+  --fd-color-action-hover: #7cc6ef;
+  --fd-color-on-action: #08131c;
+
+  /* Accounts in deposit charts */
+  --fd-color-series-1: #56b4e9;
+  --fd-color-series-2: #e9ad58;
+  --fd-color-series-3: #55c99a;
+  --fd-color-series-4: #bd93f9;
+  --fd-color-series-5: #ef7777;
+  --fd-color-series-6: #9ba8b8;
+
+  /* Layers above the page */
+  --fd-color-overlay: #05080dcc;
+  --fd-shadow-floating: 0 8px 30px #0006;
 
   /* Typography */
   --fd-font-sans: Inter, system-ui, -apple-system, BlinkMacSystemFont,
@@ -39,4 +58,48 @@
   --fd-radius-control: 8px;
   --fd-radius-card: 15px;
   --fd-motion-fast: 160ms ease;
+}
+
+/* Light theme. Pages set data-theme on <html>; without it they stay dark. */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --fd-color-bg: #f3f6f9;
+  --fd-color-bg-raised: #ffffff;
+  --fd-color-panel: #ffffff;
+  --fd-color-panel-raised: #eaf0f5;
+  --fd-color-panel-inset: #ffffff;
+  --fd-color-border: #d3dce5;
+  --fd-color-border-strong: #b3c0cd;
+  --fd-color-control-border: #74859a;
+
+  --fd-color-text: #15202c;
+  --fd-color-text-muted: #4d5d6f;
+  --fd-color-text-subtle: #5d6d7f;
+  --fd-color-text-soft: #33424f;
+
+  --fd-color-accent: #1c6596;
+  --fd-color-accent-strong: #1c6596;
+  --fd-color-accent-border: #5b93b8;
+  --fd-color-accent-hover: #154f77;
+  --fd-color-accent-surface: #dcebf6;
+  --fd-color-positive: #1a7449;
+  --fd-color-danger: #b3322f;
+  --fd-color-warning: #8a5300;
+  --fd-color-strategy: #6b3fb5;
+  --fd-color-danger-surface: #fbeceb;
+
+  --fd-color-action: #1c6596;
+  --fd-color-action-hover: #154f77;
+  --fd-color-on-action: #ffffff;
+
+  --fd-color-series-1: #2b7bb0;
+  --fd-color-series-2: #b57010;
+  --fd-color-series-3: #2a8a60;
+  --fd-color-series-4: #8257c9;
+  --fd-color-series-5: #c24a46;
+  --fd-color-series-6: #66778a;
+
+  --fd-color-overlay: #15202c99;
+  --fd-shadow-floating: 0 8px 30px #15202c33;
 }
