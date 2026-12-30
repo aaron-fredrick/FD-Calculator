@@ -1,4 +1,5 @@
 import { CUMULATIVE, INSTALLMENT } from "../core/models.js";
+import { ASSUMED_MINIMUM } from "../core/catalogue-minimum.js";
 import { DEPOSIT_INSURANCE_LIMIT, isFinanceCompany } from "../core/finance-companies.js";
 import { percentage } from "./planned-modes.js";
 
@@ -6,6 +7,7 @@ const DAY_MS = 86_400_000, EPS = 0.005;
 const dayOf = value => new Date(value).toISOString().slice(0, 10);
 const daysApart = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS);
 const amount = value => Number(value ?? 0).toLocaleString("en-LK", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const plainAmount = amount;
 const LONG_DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 export const plainDate = value => LONG_DATE.format(new Date(value));
 
@@ -65,6 +67,10 @@ function costs(result) {
   return parts.length ? " after " + parts.join(" and ") : "";
 }
 
+/** What a fixed-date plan leaves at the end. Built from the headline's own figures, so they always add up to the cent. */
+export const finalValue = result => result.contributed_capital + result.net_interest_after_ait -
+  result.total_outflows_paid - result.outstanding_liabilities;
+
 function headline(result, config) {
   const goal = result.goal_outcome, continuous = result.continuous_outcome;
   if (goal?.metric === "account_balance") {
@@ -86,10 +92,8 @@ function headline(result, config) {
     };
   }
   const withdrawn = result.total_outflows_paid, unpaid = result.outstanding_liabilities, profit = result.net_interest_after_ait;
-  // Built from the figures in the sentence, so the two always add up to the cent.
-  const total = result.contributed_capital + profit - withdrawn - unpaid;
   return {
-    lead: "On " + plainDate(result.end_date) + " you could have", value: "LKR " + amount(total),
+    lead: "On " + plainDate(result.end_date) + " you could have", value: "LKR " + amount(finalValue(result)),
     detail: "You put in " + amount(result.contributed_capital) + (result.bookings.length
       ? profit >= 0 ? " and earn " + amount(profit) + costs(result) + "." : " and lose " + amount(-profit) + costs(result) + "."
       : ". No deposit fits this plan, so your money earns nothing." +
@@ -113,6 +117,17 @@ function transfersOn(events) {
 }
 
 const listed = names => new Intl.ListFormat("en-GB").format(names);
+/** Every name when there are few, otherwise the first three and a count. */
+export const shortList = names => listed(names.length > 4 ? [...names.slice(0, 3), names.length - 3 + " others"] : names);
+
+/** Which banks and companies the plan could choose from. */
+function scope(config) {
+  const added = new Set(config.finance_company_account_ids ?? []);
+  const name = account => config.bank_registry?.[account.bank_id]?.name ?? account.label ?? account.id;
+  const own = [...new Set(config.accounts.filter(account => !added.has(account.id)).map(name))];
+  const companies = added.size ? " and " + added.size + (added.size === 1 ? " finance company" : " finance companies") : "";
+  return "This plan compares FDs at " + shortList(own) + companies + (own.length + added.size === 1 ? " only." : ".");
+}
 
 /** What a deposit is worth just before money is paid on `date`: principal plus the interest earned since the last payout. */
 function valueBefore(date, booking) {
@@ -135,25 +150,29 @@ function mostHeld(bookings) {
   return Math.max(...[...payouts].map(date => bookings.reduce((sum, booking) => sum + valueBefore(date, booking), 0)));
 }
 
-/** What to know before putting money in finance companies. */
-function companyNotices(bookings, config) {
-  const companies = new Map(config.accounts.filter(account => isFinanceCompany(config.bank_registry?.[account.bank_id]))
-    .map(account => [account.id, account.bank_id]));
+/** What to know before following the plan: new accounts, unknown minimums and the insurance limit. */
+function planNotices(bookings, config) {
+  const registry = config.bank_registry ?? {};
   const held = new Map();
   for (const booking of bookings) {
-    const bank = companies.get(booking.account_id);
-    if (bank) held.set(bank, [...(held.get(bank) ?? []), booking]);
+    const bank = config.accounts.find(account => account.id === booking.account_id)?.bank_id;
+    if (registry[bank]) held.set(bank, [...(held.get(bank) ?? []), booking]);
   }
-  if (!held.size) return [];
-  const names = [...held.keys()].map(bank => config.bank_registry[bank].name);
-  const over = [...held].map(([bank, list]) => ({ name: config.bank_registry[bank].name, most: mostHeld(list) }))
+  const notices = [];
+  const companies = [...held].filter(([bank]) => isFinanceCompany(registry[bank])).map(([bank]) => registry[bank].name);
+  if (companies.length) notices.push("This plan uses " + listed(companies) + ". Open an account with " +
+    (companies.length > 1 ? "each company" : "the company") + " before your first deposit there.");
+
+  const assumed = [...held].filter(([, list]) => list.some(booking => booking.option.min_amount_assumed)).map(([bank]) => registry[bank].name);
+  if (assumed.length) notices.push("The minimum deposit is not published for some FDs in this plan at " + listed(assumed) +
+    ". FD Cal assumes LKR " + ASSUMED_MINIMUM.toLocaleString("en-LK") + ". Check the real minimum before you move money there.");
+
+  const over = [...held].map(([bank, list]) => ({ name: registry[bank].name, most: mostHeld(list) }))
     .filter(item => item.most > DEPOSIT_INSURANCE_LIMIT + EPS)
     .map(item => item.name + " (up to LKR " + amount(item.most) + ")");
-  return [
-    "This plan uses " + listed(names) + ". Open an account with " + (names.length > 1 ? "each company" : "the company") + " before your first deposit there.",
-    ...(over.length ? ["Deposit insurance covers up to LKR " + DEPOSIT_INSURANCE_LIMIT.toLocaleString("en-LK") +
-      " per person at each company, including interest earned so far. This plan goes above that at " + listed(over) + "."] : [])
-  ];
+  if (over.length) notices.push("Deposit insurance covers up to LKR " + DEPOSIT_INSURANCE_LIMIT.toLocaleString("en-LK") +
+    " per person at each bank or finance company, including interest earned so far. This plan goes above that at " + listed(over) + ".");
+  return notices;
 }
 
 /**
@@ -195,5 +214,5 @@ export function planSummary(result, config) {
     text: "Leave your money where it is",
     detail: "There is nothing to open or move until " + plainDate(steps[0].date) + "."
   }] });
-  return { headline: headline(result, config), notices: companyNotices(planned, config), deposits, steps };
+  return { headline: headline(result, config), scope: scope(config), notices: planNotices(planned, config), deposits, steps };
 }

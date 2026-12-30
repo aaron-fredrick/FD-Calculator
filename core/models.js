@@ -72,7 +72,7 @@ export class TransferFeeConfig {
 }
 
 export class FDOption {
-  constructor({ label, period_str, annual_rate, min_amount = 25000, payout_type = CUMULATIVE, payout_period_str = "", bank_key = "", is_efd = false, bank_id = "", customer_segment = "general", min_age = null, max_age = null, min_age_inclusive = true, max_age_inclusive = true, guardian_required = null, source_url = "", source_effective_date = "", source_type = "", source_notes = "" }) {
+  constructor({ label, period_str, annual_rate, min_amount = 25000, min_amount_assumed = false, payout_type = CUMULATIVE, payout_period_str = "", bank_key = "", is_efd = false, bank_id = "", customer_segment = "general", min_age = null, max_age = null, min_age_inclusive = true, max_age_inclusive = true, guardian_required = null, source_url = "", source_effective_date = "", source_type = "", source_notes = "" }) {
     this.label = String(label ?? "").trim();
     if (!this.label) throw new TypeError("FD option label is required.");
     this.period_str = String(period_str ?? "").trim();
@@ -85,6 +85,7 @@ export class FDOption {
     if (!Number.isFinite(this.min_amount) || this.min_amount < 0) {
       throw new RangeError("FD min_amount must be finite and non-negative.");
     }
+    this.min_amount_assumed = Boolean(min_amount_assumed);
     const aliases = { periodic: PERIODIC_INTEREST, monthly_interest: PERIODIC_INTEREST, emi: INSTALLMENT, lump: CUMULATIVE, maturity: CUMULATIVE };
     this.payout_type = aliases[String(payout_type).toLowerCase()] || String(payout_type).toLowerCase();
     if (![CUMULATIVE, PERIODIC_INTEREST, INSTALLMENT].includes(this.payout_type)) throw new RangeError(`Invalid payout type: ${payout_type}`);
