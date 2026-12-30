@@ -9,8 +9,12 @@ const EPS = 0.001;
 const round2 = value => Math.round((value + Number.EPSILON) * 100) / 100;
 const CREDIT_EVENT_TYPES = new Set([EventType.INFLOW, EventType.CASH_FLOW, EventType.MATURITY]);
 const POLICY_ORDER = { strict: 0, defer: 1, best_effort: 2 };
+const sameBank = (a, b) => a.trim().toUpperCase() === b.trim().toUpperCase();
 const dateKey = date => Number(formatISODate(date).replaceAll("-", ""));
-const keyDate = key => String(key).replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+const keyDate = key => {
+  const text = String(key);
+  return text.slice(0, 4) + "-" + text.slice(4, 6) + "-" + text.slice(6);
+};
 
 /**
  * Shared authoritative executor for strategy decision sessions.
@@ -131,10 +135,13 @@ export class SimulationRuntime {
   }
 
   nextEventDate() {
-    const keys = Object.keys(this.timeline).map(Number)
-      .filter(key => !this.processed.has(key) && keyDate(key) <= this.context.end_iso)
-      .sort((a, b) => a - b);
-    if (keys.length) return parseISODate(keyDate(keys[0]));
+    const endKey = dateKey(this.context.end);
+    let next = Infinity;
+    for (const text of Object.keys(this.timeline)) {
+      const key = Number(text);
+      if (key < next && key <= endKey && !this.processed.has(key)) next = key;
+    }
+    if (next !== Infinity) return parseISODate(keyDate(next));
     if (!this.processed.has(dateKey(this.context.start))) return new Date(this.context.start);
     return null;
   }
@@ -270,12 +277,13 @@ export class SimulationRuntime {
 
   planningView() {
     if (!this.currentDate) throw new Error("Process the initial event boundary before requesting a planning view.");
-    const futureDates = Object.keys(this.timeline).map(Number)
-      .filter(key => !this.processed.has(key) && keyDate(key) > formatISODate(this.currentDate))
-      .map(keyDate);
-    const futureCredits = futureDates.flatMap(date => this.timeline[dateKey(date)]
+    const currentKey = dateKey(this.currentDate);
+    const futureKeys = Object.keys(this.timeline).map(Number)
+      .filter(key => key > currentKey && !this.processed.has(key));
+    const futureDates = futureKeys.map(keyDate);
+    const futureCredits = futureKeys.flatMap((key, index) => this.timeline[key]
       .filter(event => CREDIT_EVENT_TYPES.has(event.event_type))
-      .map(event => ({ date, account_id: event.account_id, amount: event.amount })));
+      .map(event => ({ date: futureDates[index], account_id: event.account_id, amount: event.amount })));
     return this.state.planningView({
       date: formatISODate(this.currentDate), end_date: this.context.end_iso,
       pending_outflows: this.pending.map(item => ({ ...item, due_date: formatISODate(item.due_date) })),
@@ -286,9 +294,8 @@ export class SimulationRuntime {
 
   executeSignal(signal) {
     if (!this.currentDate) throw new Error("Process an event boundary before executing a strategy signal.");
-    const view = this.planningView();
     validateStrategySignal(signal, {
-      revision: view.revision,
+      revision: this.state.revision,
       current_date: formatISODate(this.currentDate),
       end_date: this.context.end_iso
     });
@@ -362,7 +369,8 @@ export class SimulationRuntime {
       const principal = Math.abs(available - requestedPrincipal) <= EPS
         ? available : requestedPrincipal;
       const fitsHorizon = option.fitsBefore(this.currentDate, this.context.end);
-      const accountEligible = target.canUseOption(option);
+      const accountEligible = target.canUseOption(option) &&
+        (!option.bank_identity || sameBank(option.bank_identity, target.bank_identity));
       if (!Number.isFinite(principal) || principal <= 0 ||
           principal > available + 1e-9 ||
           principal + EPS < option.min_amount ||
