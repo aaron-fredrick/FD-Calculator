@@ -6,7 +6,7 @@ import {addPeriod,formatISODate} from "../core/dates.js";
 import {validateConfiguration,resolveDate} from "../core/configuration.js?v=clearer-results-1";
 import {validateConfigurationShape} from "../core/config-schema.js?v=clearer-results-1";
 import {isFinanceCompany,scenarioBankIds} from "../core/finance-companies.js";
-import {catalogueMinimum} from "../core/catalogue-minimum.js";
+import {optionFromRow} from "../core/catalogue-row.js";
 import {comparisonText,widerScenario} from "./bank-comparison.js";
 import {clearDraftParts,loadDraftParts,saveDraftParts} from "./draft-storage.js";
 import {SimulationWorkerRunner,simulationFingerprint,catalogueFingerprint,createWorkerPayload,rehydrateSimulationResult} from "./simulation-runner.js";
@@ -192,19 +192,7 @@ async function getOptions(ids) {
    for(let i=0;i<rows.length;i++) {
     const r=rows[i],label=String(r.name??"").trim();
     try {
-     opts.push(new FDOption({
-      label,period_str:r.period,annual_rate:Number(r.annual_rate),
-      ...catalogueMinimum(r.min_amount),
-      payout_type:r.payout_type||"cumulative",payout_period_str:r.payout_period||"",
-      bank_key:key,bank_id:bank,is_efd:String(r.eFD).toLowerCase()==="true",
-      customer_segment:r.customer_segment||"general",
-      min_age:r.min_age===""?null:r.min_age,max_age:r.max_age===""?null:r.max_age,
-      min_age_inclusive:r.min_age_inclusive===""||r.min_age_inclusive==null?true:String(r.min_age_inclusive).toLowerCase()==="true",
-      max_age_inclusive:r.max_age_inclusive===""||r.max_age_inclusive==null?true:String(r.max_age_inclusive).toLowerCase()==="true",
-      guardian_required:r.guardian_required===""||r.guardian_required==null?null:String(r.guardian_required).toLowerCase()==="true",
-      source_url:r.source_url||"",source_effective_date:r.source_effective_date||"",
-      source_type:r.source_type||"",source_notes:r.notes||""
-     }));
+     opts.push(optionFromRow(r,{bank_id:bank,bank_key:key}));
     } catch(error) {
      rejected.push("row "+(i+2)+" ("+(label||"unnamed")+"): "+error.message);
     }

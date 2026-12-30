@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b0e13">
+<meta name="color-scheme" content="dark light">
+<meta name="description" content="Compare fixed deposit rates from Sri Lankan banks and finance companies by term, payout and minimum deposit, before and after 10% tax.">
+<meta name="robots" content="noindex,nofollow">
+<link rel="canonical" href="https://aaron-fredrick.github.io/FD-Calculator/web/rates.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FD Cal">
+<meta property="og:title" content="Compare fixed deposit rates in Sri Lanka">
+<meta property="og:description" content="Rates from banks and finance companies by term, payout and minimum deposit, before and after tax.">
+<meta property="og:url" content="https://aaron-fredrick.github.io/FD-Calculator/web/rates.html">
+<title>Fixed deposit rates in Sri Lanka · FD Cal</title>
+<link rel="icon" type="image/svg+xml" href="../favicon.svg">
+<link rel="stylesheet" href="../brand/tokens.css">
+<link rel="stylesheet" href="./styles.css?v=rates-1">
+<script src="./theme.js"></script>
+<style>.dev-preview-banner{position:sticky;top:0;z-index:10000;padding:7px 14px;text-align:center;background:#7c2d12;color:#fff;font:600 12px/1.4 system-ui;letter-spacing:.04em}</style></head>
+<body><div class="dev-preview-banner" role="status">DEV PREVIEW · Not production</div><header class="topbar"><a class="brand" href="./"><b>FD CAL</b><small>Fixed deposit optimiser</small></a><div class="top-actions"><a class="quiet docs-link" href="./">Plan my FDs</a><label class="theme-choice">Theme<select id="theme-choice"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></div></header>
+<main class="rates-page">
+<section class="intro"><h1>Compare FD rates</h1><p id="rates-intro">Published rates from Sri Lankan banks and finance companies.</p></section>
+<section class="card" aria-labelledby="filters-title"><h2 id="filters-title" class="sr-only">Filters</h2>
+<form id="rates-form">
+<div class="rates-filters">
+<label>Term<select id="rate-term" name="term"><option value="12m">12 months</option></select></label>
+<label>Interest paid<select name="payout"><option value="maturity">At the end</option><option value="monthly">Every month</option><option value="any">Any way</option></select></label>
+<label>Who can open it<select name="person"><option value="general">Anyone</option><option value="senior">Anyone or senior citizens</option><option value="minor">Anyone or children</option></select></label>
+<label>Your deposit (LKR)<input id="rate-amount" name="amount" type="number" min="1" step="any" inputmode="decimal" value="1000000" data-clarity-mask="true"></label>
+</div>
+<fieldset class="choice"><legend>Where</legend><div class="segments"><label><input type="radio" name="place" value="all" checked><span>Everywhere</span></label><label><input type="radio" name="place" value="bank"><span>Banks</span></label><label><input type="radio" name="place" value="company"><span>Finance companies</span></label></div></fieldset>
+<div class="rates-toggles">
+<label><input type="checkbox" name="tax" checked><span>Take off 10% tax (AIT)</span></label>
+<label><input type="checkbox" name="efd" checked><span>Include online FDs (eFDs)</span></label>
+<label><input type="checkbox" name="every"><span>Show every product, not just the best from each place</span></label>
+</div>
+</form></section>
+<section class="card" aria-label="Rates"><h2><span id="rates-count" role="status">Loading rates…</span></h2><p id="rates-note"></p>
+<div id="rates-results" hidden>
+<table class="rates"><caption class="sr-only">Fixed deposit rates that match your filters</caption><thead><tr>
+<th scope="col"><button type="button" data-sort="name">Bank or company</button></th>
+<th scope="col" class="wide">Term</th>
+<th scope="col" class="number"><button type="button" data-sort="rate">Rate</button></th>
+<th scope="col" class="number"><button type="button" data-sort="yield">Yearly return</button></th>
+<th scope="col" class="number wide">You earn (LKR)</th>
+<th scope="col" class="number wide"><button type="button" data-sort="minimum">Minimum (LKR)</button></th>
+<th scope="col" class="wide">Checked</th>
+</tr></thead><tbody id="rates-body"></tbody></table>
+<button id="rates-more" class="secondary" type="button" hidden>Show more</button>
+</div>
+<noscript><p>This page needs JavaScript to load the rates.</p></noscript>
+</section>
+<section class="rates-help">
+<h2>Before you choose</h2>
+<ul>
+<li><b>Rate</b> is what the bank or company publishes. <b>Yearly return</b> also counts when interest is paid, and assumes you put it back at the same rate. That makes short, long and monthly FDs fair to compare.</li>
+<li>Deposit insurance covers up to LKR 1,100,000 per person at each bank or finance company, including interest earned so far.</li>
+<li>Rates change often. Ask the bank or company to confirm the rate, the minimum and who can open it. Some offer more for large deposits.</li>
+<li>The highest rate is not always the best plan. <a href="./">Plan my FDs</a> works out what to open and when for your dates and savings.</li>
+</ul>
+<details id="rates-missing" hidden><summary></summary><p></p></details>
+</section>
+<footer class="site-footer"><span>FD Cal · Not financial or tax advice</span><nav aria-label="Legal and privacy"><a class="footer-link" href="./privacy.html">Privacy policy</a><a class="footer-link" href="./terms.html">Terms &amp; conditions</a></nav></footer>
+</main>
+<script type="module" src="./rates.js?v=rates-1"></script>
+</body></html>

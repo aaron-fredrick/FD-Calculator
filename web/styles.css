@@ -467,3 +467,52 @@ body{background:var(--bg)}
 .plan-scope p{margin:0}
 .plan-scope #bank-comparison{margin-top:4px}
 .plan-scope #bank-comparison:empty{display:none}
+
+/* Rates page. Small screens fold the extra columns under the name. */
+.rates-page .intro{margin-bottom:22px}
+.rates-page .intro p{font-size:15px}
+.rates-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.card .rates-filters input,.card .rates-filters select{min-height:44px}
+.rates-page .choice{margin-top:16px}
+.rates-toggles{display:flex;flex-wrap:wrap;gap:0 26px;margin-top:10px}
+.card .rates-toggles label{display:flex;align-items:center;gap:10px;min-height:44px;font-size:14px;font-weight:400;cursor:pointer}
+.card .rates-toggles input{flex:0 0 16px;width:16px;height:16px;min-height:0;accent-color:var(--purple)}
+.rates{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.rates th,.rates td{padding:11px 10px;border-top:1px solid var(--line);text-align:left;vertical-align:top}
+.rates th:first-child{padding-left:0}
+.rates td:last-child{padding-right:0}
+.rates thead th{padding-block:0;border-top:0;color:var(--muted);font-size:13px;font-weight:700;vertical-align:middle;white-space:nowrap}
+.rates thead button{min-height:44px;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer;text-decoration:underline;text-decoration-color:var(--fd-color-control-border);text-underline-offset:4px}
+.rates thead button:hover,.rates thead [aria-sort] button{color:var(--text)}
+.rates [aria-sort] button::after{content:" ↓"}
+.rates [aria-sort=ascending] button::after{content:" ↑"}
+.rates tbody th{font-weight:700;overflow-wrap:anywhere}
+.rates .number{text-align:right}
+.rates .wide{white-space:nowrap}
+.rates-page .segments span{height:100%}
+.rates a,.rates-help a,.card>p a{color:var(--blue)}
+.rates .phone{display:none}
+.rates-page #rates-more{min-height:44px;margin-top:14px}
+.rates-help{max-width:75ch;margin-top:26px;font-size:15px}
+.rates-help h2{font-size:18px}
+.rates-help ul{padding-left:20px}
+.rates-help li+li{margin-top:8px}
+.rates-help summary{display:flex;align-items:center;min-height:44px;color:var(--blue);font-weight:700;cursor:pointer}
+@media(max-width:850px){
+ .rates-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:960px){
+ .rates .wide{display:none}
+ .rates thead th{white-space:normal}
+ .rates thead button{text-align:inherit}
+ .card .rates .phone{display:block;margin-top:4px;line-height:1.6}
+ .rates td:nth-child(4),.rates th:nth-child(4){padding-right:0}
+}
+@media(max-width:340px){.rates-filters{grid-template-columns:minmax(0,1fr)}}
+
+/* The header buttons wrap before they can push the page sideways. */
+@media(max-width:1200px){.topbar{height:auto;min-height:68px;padding-block:10px}.top-actions{flex-wrap:wrap;justify-content:flex-end}}
+@media(max-width:620px){.top-actions{justify-content:flex-start}}
+
+/* Help in the right-hand column opens to the left, so it stays on the page. */
+@media(min-width:621px){.grid.two>label:nth-child(even) .help-tip::after{left:auto;right:-12px;translate:none;transform:none}}
