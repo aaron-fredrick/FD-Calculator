@@ -107,10 +107,39 @@ test("results name the companies to open accounts with and warn above the insura
   const raw = scenario({ finance_companies: only("LK_LB_FINANCE") });
   raw.accounts.main.balance = 2_000_000;
   const large = run(await validated(raw));
-  assert.match(planSummary(large.result, large.reported).notices[1], /covers up to LKR 1,100,000 per person at each company.*LB Finance PLC \(up to LKR 1,999,975\.00\)/);
+  assert.match(planSummary(large.result, large.reported).notices[1], /covers up to LKR 1,100,000 per person at each company, including interest.*LB Finance PLC \(up to LKR 2,\d{3},\d{3}\.\d\d\)/);
 
   const banks = run(await validated(scenario()));
   assert.deepEqual(planSummary(banks.result, banks.reported).notices, []);
+});
+
+test("the insurance warning counts interest that has not been paid out yet", () => {
+  const id = "LK_LB_FINANCE", day = text => new Date(text + "T00:00:00Z");
+  const booking = (principal, start, end, cash_flows) => ({
+    account_id: id, principal, start: day(start), end: day(end),
+    cash_flows: cash_flows.map(([date, amount]) => ({ date: day(date), amount })),
+    option: { annual_rate: 12, period_str: "12m", payout_type: "cumulative", payout_period_str: "" }
+  });
+  const warning = (...bookings) => planSummary(
+    { bookings, timeline: {}, end_date: day("2029-01-01"), contributed_capital: 0, net_interest_after_ait: 0, total_outflows_paid: 0, outstanding_liabilities: 0 },
+    { start: day("2027-01-01"), accounts: [{ id, bank_id: id, label: "LB" }], bank_registry: registry }
+  ).notices[1];
+
+  assert.match(warning(booking(1_050_000, "2027-01-01", "2028-01-01", [["2028-01-01", 1_176_000]])), /up to LKR 1,176,000\.00/);
+  assert.equal(warning(booking(980_000, "2027-01-01", "2028-01-01", [["2028-01-01", 1_097_600]])), undefined);
+  assert.equal(warning(booking(982_142.86, "2027-01-01", "2028-01-01", [["2028-01-01", 1_100_000]])), undefined, "exactly at the limit is covered");
+  // Interest that is paid out no longer sits at the company.
+  assert.equal(warning(booking(1_050_000, "2027-01-01", "2027-03-01", [["2027-02-01", 10_500], ["2027-03-01", 1_060_500]])), undefined);
+  // Money that matures and is deposited again the same day is counted once.
+  assert.equal(warning(
+    booking(600_000, "2027-01-01", "2027-07-01", [["2027-07-01", 636_000]]),
+    booking(636_000, "2027-07-01", "2028-01-01", [["2028-01-01", 674_000]])
+  ), undefined);
+  // Halfway through its year the first deposit has earned half of its interest.
+  assert.match(warning(
+    booking(600_000, "2027-01-01", "2028-01-01", [["2028-01-01", 673_000]]),
+    booking(500_000, "2027-01-01", "2027-07-03", [["2027-07-03", 530_000]])
+  ), /up to LKR 1,166,600\.00/);
 });
 
 test("the shortlist keeps the best product for every term, payout and minimum", () => {
