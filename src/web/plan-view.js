@@ -52,8 +52,9 @@ function stepList(steps) {
 
 /** The plan result as HTML: the answer first, then the deposits, then the steps. */
 export function planView(result, config) {
-  const { headline, notices, deposits, steps } = planSummary(result, config);
+  const { headline, scope, notices, deposits, steps } = planSummary(result, config);
   return "<p class=\"plan-lead\">" + esc(headline.lead) + "</p><p class=\"plan-value\">" + esc(headline.value) + "</p>" +
     "<p class=\"plan-detail\">" + esc(headline.detail) + "</p>" +
+    "<div class=\"plan-scope\"><p>" + esc(scope) + "</p><p id=\"bank-comparison\" role=\"status\"></p></div>" +
     (notices.length ? "<div class=\"hint\">" + notices.map(text => "<p>" + esc(text) + "</p>").join("") + "</div>" : "") + ladder(deposits) + stepList(steps);
 }

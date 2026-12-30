@@ -519,3 +519,13 @@ test("the result says what to do and when, and fits a phone", async ({ page }) =
   expect(await background()).toBe(resting);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
+
+test("the result says what it compared and what other banks would change", async ({ page }) => {
+  await page.goto("/web/");
+  await page.locator("#privacy-reject").click();
+  await page.locator("[data-balance]").first().fill("1000000");
+  await page.locator("#run").click();
+  await expect(page.locator(".plan-scope")).toContainText("This plan compares FDs at Bank of Ceylon only.");
+  await expect(page.locator("#bank-comparison")).toContainText(/could leave you with LKR [\d,.]+ more/, { timeout: 25000 });
+  await expect(page.locator("#run")).toHaveText("Find my best plan");
+});

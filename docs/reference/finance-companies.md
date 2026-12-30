@@ -28,7 +28,7 @@ Each transfer from a finance company costs LKR 25, the most the Central Bank all
 ## Before you deposit
 
 - The Central Bank licenses and supervises these companies. It does not guarantee deposits.
-- The [Sri Lanka Deposit Insurance Scheme](https://www.cbsl.gov.lk/en/sri-lanka-deposit-insurance-scheme) covers up to LKR 1,100,000 per person at each company, including interest earned but not yet paid out. The result says so when a plan goes above that at one company. The plan itself does not limit how much goes to one company.
+- The [Sri Lanka Deposit Insurance Scheme](https://www.cbsl.gov.lk/en/sri-lanka-deposit-insurance-scheme) covers up to LKR 1,100,000 per person at each company or bank, including interest earned but not yet paid out. The result says so when a plan goes above that at one company. The plan itself does not limit how much goes to one company.
 - FD Cal compares rates, fees and terms only. It does not compare how safe companies are, so check the credit rating.
 
 ## Companies in the catalogue

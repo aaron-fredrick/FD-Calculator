@@ -1,6 +1,6 @@
 import { Account, FDOption, TransferFeeConfig, AIT_RATE } from "./models.js";
 import { addPeriod, formatISODate, parseISODate, parsePeriod } from "./dates.js";
-import { validateConfigurationShape } from "./config-schema.js?v=finance-companies-1";
+import { validateConfigurationShape } from "./config-schema.js?v=clearer-results-1";
 import { isFinanceCompany } from "./finance-companies.js";
 
 // Goal and continuous modes run many simulations, so they stop after 30 seconds by default.
@@ -98,8 +98,9 @@ export function buildCashSchedule(rawEvents = [], kind, { start, end, accountIds
 /**
  * Runtime-neutral configuration validation. The caller supplies bank catalogue,
  * FD index mapping and already-loaded products; file access stays in Node/browser adapters.
+ * `otherBankIds` adds banks the user has no account at, to show what they would change.
  */
-export function validateConfiguration(raw, { bankRegistry, bankKeyById, options, today = null } = {}) {
+export function validateConfiguration(raw, { bankRegistry, bankKeyById, options, today = null, otherBankIds = [] } = {}) {
   validateConfigurationShape(raw);
   const investment = raw.investment;
   if (!investment || typeof investment !== "object") throw new TypeError("Configuration requires an investment object.");
@@ -165,15 +166,16 @@ export function validateConfiguration(raw, { bankRegistry, bankKeyById, options,
 
   // Added after the depositor's own accounts, so they can never receive cash flows or be the main account.
   const companyAccountIds = [];
-  if (raw.finance_companies?.include === true) {
-    const excluded = new Set(raw.finance_companies.excluded ?? []);
-    for (const bankId of [...new Set(eligibleOptions.map(option => option.bank_id))].sort()) {
-      if (!isFinanceCompany(bankRegistry[bankId]) || excluded.has(bankId) || bankIds.includes(bankId)) continue;
-      let id = bankId;
-      while (accountIds.has(id)) id += "_COMPANY";
-      accounts.push(new Account({ id, bank_id: bankId, bank_key: bankKeyById[bankId], label: bankRegistry[bankId].name, balance: 0 }));
-      bankIds.push(bankId); companyAccountIds.push(id);
-    }
+  const others = new Set(otherBankIds), excluded = new Set(raw.finance_companies?.excluded ?? []);
+  // Someone who uses only standard FDs, or only eFDs, wants the same at another bank.
+  const ownProducts = { supports_efd: accounts.some(account => account.supports_efd), efd_only: accounts.every(account => account.efd_only) };
+  for (const bankId of [...new Set(eligibleOptions.map(option => option.bank_id))].sort()) {
+    const company = isFinanceCompany(bankRegistry[bankId]) && raw.finance_companies?.include === true && !excluded.has(bankId);
+    if (!(company || others.has(bankId)) || bankIds.includes(bankId)) continue;
+    let id = bankId;
+    while (accountIds.has(id)) id += "_ADDED";
+    accounts.push(new Account({ id, bank_id: bankId, bank_key: bankKeyById[bankId], label: bankRegistry[bankId].name, balance: 0, ...(company ? {} : ownProducts) }));
+    bankIds.push(bankId); companyAccountIds.push(id);
   }
 
   const inflows = buildCashSchedule(raw.inflows ?? [], "inflow", { start, end, accountIds, today });

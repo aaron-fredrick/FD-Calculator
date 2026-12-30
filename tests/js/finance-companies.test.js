@@ -107,10 +107,16 @@ test("results name the companies to open accounts with and warn above the insura
   const raw = scenario({ finance_companies: only("LK_LB_FINANCE") });
   raw.accounts.main.balance = 2_000_000;
   const large = run(await validated(raw));
-  assert.match(planSummary(large.result, large.reported).notices[1], /covers up to LKR 1,100,000 per person at each company, including interest.*LB Finance PLC \(up to LKR 2,\d{3},\d{3}\.\d\d\)/);
+  assert.match(planSummary(large.result, large.reported).notices[1], /covers up to LKR 1,100,000 per person at each bank or finance company, including interest.*LB Finance PLC \(up to LKR 2,\d{3},\d{3}\.\d\d\)/);
 
   const banks = run(await validated(scenario()));
   assert.deepEqual(planSummary(banks.result, banks.reported).notices, []);
+  const rich = scenario();
+  rich.accounts.main.balance = 2_000_000;
+  const bank = run(await validated(rich));
+  const bankNotices = planSummary(bank.result, bank.reported).notices;
+  assert.equal(bankNotices.length, 1, "banks have the same insurance limit");
+  assert.match(bankNotices[0], /goes above that at Commercial Bank of Ceylon/);
 });
 
 test("the insurance warning counts interest that has not been paid out yet", () => {

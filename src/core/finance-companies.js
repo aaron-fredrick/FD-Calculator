@@ -22,6 +22,13 @@ export function includedFinanceCompanies(raw, bankRegistry, datasetIndex) {
     datasetIndex?.[id] && datasetIndex[id].research_status !== "no_public_rate_verified").sort();
 }
 
+/** Banks with published rates that the scenario does not use. Finance companies stay the user's own choice. */
+export function otherBanks(raw, bankRegistry, datasetIndex) {
+  const own = new Set(Object.values(raw.accounts ?? {}).map(account => String(account?.bank_id ?? "").trim()));
+  return Object.keys(bankRegistry).filter(id => !isFinanceCompany(bankRegistry[id]) && !own.has(id) &&
+    datasetIndex?.[id] && datasetIndex[id].research_status !== "no_public_rate_verified").sort();
+}
+
 /** Every bank whose products a scenario needs. */
 export function scenarioBankIds(raw, bankRegistry, datasetIndex) {
   const own = Object.values(raw?.accounts ?? {}).map(account => String(account?.bank_id ?? "").trim());

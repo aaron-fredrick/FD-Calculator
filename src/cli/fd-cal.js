@@ -3,6 +3,7 @@ import { writeFile, mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { loadConfigurationFromFile } from "../io/data-loader.js";
 import { validateConfiguration } from "../core/configuration.js";
+import { restoreCatalogueMetadata } from "../core/catalogue-metadata.js";
 import { GreedyStrategy } from "../strategies/greedy.js";
 import { AbsoluteStrategy } from "../strategies/absolute.js";
 import { AbsolutePlusStrategy } from "../strategies/absolute-plus.js";
@@ -109,6 +110,7 @@ async function main() {
   const result = planned ? runPlannedSimulation(input, { ...config, strategy: selected })
     : selected === "gaml" ? runRangeSimulation(input, config) : new SimulationEngine().run(strategy, input);
   if (!result.valid) throw new Error("The selected strategy cannot satisfy one or more strict outflows.");
+  restoreCatalogueMetadata(result, config.options);
   config = configurationForReport(config, result);
   console.log(formatSimulation(result, config, loaded.resolvedConfig, loaded.optionsPath, {
     showEventTimeline: config.show_timeline, showBookingLedger: config.show_ledger
