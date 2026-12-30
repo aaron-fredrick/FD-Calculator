@@ -6,6 +6,15 @@ FD Cal has two entry points: the browser application for interactive scenarios a
 
 Open the [FD Cal web application](https://aaron-fredrick.github.io/FD-Calculator/web/). The browser runs the shared JavaScript calculation engine in a background worker, keeping the page responsive during expensive optimisation. A scenario draft, including your choice of finance companies, is saved locally in this browser; account data is not uploaded.
 
+## Compare rates first
+
+If you do not know which bank to use, open [Compare rates](https://aaron-fredrick.github.io/FD-Calculator/web/rates.html). It lists the published rates of banks and finance companies, using the same data as the planner.
+
+- Choose the term, how interest is paid, who can open the FD and how much you have. FDs with a higher minimum are left out. An unpublished minimum counts as LKR 25,000.
+- You see the best FD from each place. Tick **Show every product** for the rest.
+- **Rate** is the published rate. **Yearly return** also counts when interest is paid and assumes it earns the same rate again, so different terms and payouts can be compared.
+- The page address remembers your filters, so you can share or bookmark it. It never includes your amount.
+
 ## Configure a scenario
 
 The web configurator follows four stages:
