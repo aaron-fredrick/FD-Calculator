@@ -92,7 +92,7 @@ test("users can delete the browser-local draft without the form click handler re
   assert.match(app, /function clearSavedDraft\(event\)/);
   assert.match(app, /event\.stopPropagation\(\)/);
   assert.match(app, /window\.confirm\(/);
-  assert.match(app, /localStorage\.removeItem\(STORAGE_KEY\)/);
+  assert.match(app, /clearDraftParts\(localStorage\)/);
   assert.match(app, /addEventListener\("click",clearSavedDraft\)/);
 });
 

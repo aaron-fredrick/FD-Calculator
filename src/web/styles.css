@@ -443,3 +443,21 @@ body{background:var(--bg)}
  .rail{top:0}
  .card{scroll-margin-top:64px}
 }
+
+/* Finance companies: a quiet list that opens only when needed. */
+.company-choice summary{display:flex;align-items:center;gap:10px;min-height:44px;color:var(--blue);font-weight:700;cursor:pointer}
+.company-choice summary::before{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform .16s ease}
+.company-choice[open] summary::before{transform:rotate(45deg)}
+.company-choice summary span{margin-left:auto;color:var(--muted);font-weight:400;font-variant-numeric:tabular-nums}
+.company-actions{display:flex;gap:8px;margin:4px 0 8px}
+.company-actions button{min-height:44px}
+.company-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px}
+.card .company-list label{display:flex;align-items:center;gap:12px;min-height:44px;font-weight:400;cursor:pointer}
+.card .company-list input{flex:0 0 16px;width:16px;min-height:0;height:16px;accent-color:var(--purple)}
+.card .company-list label:has(input:disabled){color:var(--muted);cursor:default}
+.plan-summary .hint p{margin:0}
+.plan-summary .hint p+p{margin-top:8px}
+@media(max-width:620px){.company-list{grid-template-columns:minmax(0,1fr)}}
+
+/* Long help text must not squeeze the checkbox beside it. */
+.card .toggles input[type=checkbox]{flex:0 0 16px;width:16px;height:16px;min-height:0}

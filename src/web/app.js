@@ -3,8 +3,10 @@ import {escapeHtml as esc} from "./escape-html.js";
 import {FDOption} from "../core/models.js";
 import {getDatasetFreshness} from "../core/catalogue-freshness.js";
 import {addPeriod,formatISODate} from "../core/dates.js";
-import {validateConfiguration,resolveDate} from "../core/configuration.js?v=age-eligibility-1";
-import {validateConfigurationShape} from "../core/config-schema.js?v=age-eligibility-1";
+import {validateConfiguration,resolveDate} from "../core/configuration.js?v=finance-companies-1";
+import {validateConfigurationShape} from "../core/config-schema.js?v=finance-companies-1";
+import {isFinanceCompany,scenarioBankIds} from "../core/finance-companies.js";
+import {clearDraftParts,loadDraftParts,saveDraftParts} from "./draft-storage.js";
 import {SimulationWorkerRunner,simulationFingerprint,catalogueFingerprint,createWorkerPayload,rehydrateSimulationResult} from "./simulation-runner.js";
 import {importCashPlan,importDate,intervalChoices} from "./scenario-import.js";
 import {animateRemoval,animateNewRows,animateEntrance,transitionStrategySettings,scrollElementIntoView} from "./motion.js";
@@ -14,7 +16,7 @@ import {planView} from "./plan-view.js";
 import {plainDate} from "../reporting/plan-summary.js";
 import {configurationForReport} from "../core/simulation-modes.js";
 const DATA_ROOT=new URL(import.meta.url).pathname.includes("/src/web/")?"../../data/":"../data/";
-const $=id=>document.getElementById(id),STORAGE_KEY="fd-cal:draft:v1",S={banks:{},index:{},keys:{},cache:new Map(),lastSimulationKey:null,accounts:[],inflows:[],outflows:[],customFees:[],url:null,raw:null,workerRunner:new SimulationWorkerRunner(),activeRunId:0,submissionSequence:0,isPreparing:false,formEditedWhileRunning:false,computeStartedAt:null,computeTimer:null};
+const $=id=>document.getElementById(id),S={banks:{},excludedCompanies:new Set(),index:{},keys:{},cache:new Map(),lastSimulationKey:null,accounts:[],inflows:[],outflows:[],customFees:[],url:null,raw:null,workerRunner:new SimulationWorkerRunner(),activeRunId:0,submissionSequence:0,isPreparing:false,formEditedWhileRunning:false,computeStartedAt:null,computeTimer:null};
 const nextPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>resolve()));let fieldErrorSequence=0;
 function elapsedLabel(milliseconds){const total=Math.max(0,Math.floor(milliseconds/1000)),hours=Math.floor(total/3600),minutes=Math.floor((total%3600)/60),seconds=total%60;return hours?[hours,minutes,seconds].map(value=>String(value).padStart(2,"0")).join(":"):[minutes,seconds].map(value=>String(value).padStart(2,"0")).join(":")}
 function updateElapsedTimer(){if(S.computeStartedAt===null)return;const timer=$("simulation-elapsed");timer.textContent="Elapsed "+elapsedLabel(performance.now()-S.computeStartedAt)}
@@ -128,8 +130,9 @@ async function init(){setCatalogueReady(false);setCatalogStatus("Loading bank ca
  $("start-date").value=today();let end=new Date();end.setFullYear(end.getFullYear()+1);$("end-date").value=[end.getFullYear(),String(end.getMonth()+1).padStart(2,"0"),String(end.getDate()).padStart(2,"0")].join("-");renderSimulationMode();
  const [banks,index]=await Promise.all([csv(DATA_ROOT+"banks/banks.csv"),csv(DATA_ROOT+"fd_options/fd_options.csv")]);
  banks.forEach(b=>S.banks[b.id]=b);index.forEach(x=>{S.index[x.bank_id]=x;S.keys[x.bank_id]=x.bank_key});
- setCatalogStatus(Object.keys(S.banks).length+" Sri Lankan banks loaded","ready");
- setCatalogueReady(true);wire();if(!restoreDraft())addAccount();
+ const companyCount=banks.filter(isFinanceCompany).length;
+ setCatalogStatus((banks.length-companyCount)+" banks and "+companyCount+" finance companies loaded","ready");
+ setCatalogueReady(true);renderCompanies();wire();if(!restoreDraft())addAccount();
  }catch(e){setCatalogueReady(false);setCatalogStatus("Catalogue unavailable","error");err("The bank catalogue could not be loaded. Check your connection and reload the page. "+(e.message||String(e)))}}
 function bankDisclosure(bankId){
  const entry=S.index[bankId]||{};
@@ -137,7 +140,22 @@ function bankDisclosure(bankId){
  const status=labels[entry.research_status]||entry.research_status||"Source status not recorded";
  return esc(status)+" · "+esc(getDatasetFreshness(entry.dataset_reviewed_at).label);
 }
-function bankOptions(selected){return Object.entries(S.banks).sort((a,b)=>a[1].name.localeCompare(b[1].name)).map(([k,b])=>{let ok=S.index[k]?.research_status!=="no_public_rate_verified";return '<option value="'+esc(k)+'" '+(k===selected?"selected":"")+' '+(!ok?"disabled":"")+'>'+esc(b.name)+(ok?"":" — no rate data")+'</option>'}).join("")}
+function bankOptions(selected){return Object.entries(S.banks).filter(([k,b])=>k===selected||!isFinanceCompany(b)).sort((a,b)=>a[1].name.localeCompare(b[1].name)).map(([k,b])=>{let ok=S.index[k]?.research_status!=="no_public_rate_verified";return '<option value="'+esc(k)+'" '+(k===selected?"selected":"")+' '+(!ok?"disabled":"")+'>'+esc(b.name)+(ok?"":" — no rate data")+'</option>'}).join("")}
+const hasRates=id=>S.index[id]&&S.index[id].research_status!=="no_public_rate_verified";
+const companies=()=>Object.values(S.banks).filter(isFinanceCompany).sort((a,b)=>a.name.localeCompare(b.name));
+/** Set ticks as properties, not attributes, so session replay cannot record the choice. */
+function renderCompanies(){
+ $("finance-company-list").innerHTML=companies().map(company=>'<label><input type="checkbox" data-company value="'+esc(company.id)+'"><span>'+esc(company.name)+(hasRates(company.id)?"":"<small>No rate data</small>")+'</span></label>').join("");
+ $("finance-company-list").querySelectorAll("[data-company]").forEach(box=>{box.disabled=!hasRates(box.value)});
+ syncCompanies();
+}
+function syncCompanies(){
+ const boxes=[...$("finance-company-list").querySelectorAll("[data-company]")].filter(box=>!box.disabled);
+ boxes.forEach(box=>{box.checked=!S.excludedCompanies.has(box.value)});
+ $("finance-company-choice").hidden=!$("include-finance-companies").checked;
+ $("finance-company-count").textContent=boxes.filter(box=>box.checked).length+" of "+boxes.length+" selected";
+}
+function chooseCompanies(boxes,selected){for(const box of boxes)selected?S.excludedCompanies.delete(box.value):S.excludedCompanies.add(box.value);syncCompanies()}
 function accountOptions(selected){return S.accounts.map(a=>'<option value="'+esc(a.id)+'" '+(a.id===selected?"selected":"")+'>'+esc(a.label||a.id)+'</option>').join("")}
 const PRODUCT_CHOICES=[["standard","Standard only"],["all","Both"],["efd","eFDs only"]];
 function productChoice(selected,position){return '<fieldset class="choice"><legend>Which FDs can this account open?</legend><div class="segments">'+PRODUCT_CHOICES.map(([value,label])=>'<label><input type="radio" name="products-'+position+'" data-products value="'+value+'" '+(value===selected?"checked":"")+'><span>'+label+'</span></label>').join("")+'</div></fieldset>'}
@@ -159,11 +177,10 @@ function raw(){syncAccounts();syncSchedules();let accounts={};S.accounts.forEach
   :mode==="continuous"?{mode,continuous:{pattern:$("continuous-pattern").value,projection:$("projection-period").value}}:{mode};
  const investment={start_date:start,...(mode==="scoped"?{end_date:end}:{})};
  let schedule=(arr,kind)=>arr.map(x=>({name:x.name,amount:Number(x.amount),account_id:x.account_id,type:x.type,...(x.type==="recurring"?{interval:x.interval,start_date:x.start_date||start,...(x.end_date||end?{end_date:x.end_date||end}:{})}:{dates:String(x.dates).split(",").map(s=>s.trim()).filter(Boolean)}),...(kind==="outflow"?{payment_policy:x.policy}:{})}));
- return {fd_eligibility:{include_senior:$("include-senior-fds").checked,include_minor:$("include-minor-fds").checked},strategy:$("strategy-choice").value,simulation,investment,accounts,consolidation_account_id:(S.accounts.find(a=>a.primary)||S.accounts[0])?.id,inflows:schedule(S.inflows,"inflow"),outflows:schedule(S.outflows,"outflow"),transfer_fees:{default_inter_bank_fee:$("inter-fee").value.trim()===""?null:Number($("inter-fee").value),same_bank_fee:$("same-fee").value.trim()===""?null:Number($("same-fee").value),custom_fees:S.customFees},compound:$("compound").checked,ait_enabled:$("ait").checked,actual_leap_year:$("leap-year").checked,gaml_settings:{beam_width:Number($("beam-width").value),max_local_branches:$("local-branches").value===""?null:Number($("local-branches").value),max_decisions:$("unlimited-decision-cap").checked?null:Number($("decision-cap").value),time_limit_ms:Number($("time-limit-seconds").value)*1000},greedy_settings:{tenor_tiebreaker:$("tenor-tiebreaker").value,plan_tenor_tiebreaker:$("plan-tenor-tiebreaker").value},gss_settings:{small_period_days:Number($("small-period-days").value||30)}}
+ return {fd_eligibility:{include_senior:$("include-senior-fds").checked,include_minor:$("include-minor-fds").checked},finance_companies:{include:$("include-finance-companies").checked,excluded:[...S.excludedCompanies].sort()},strategy:$("strategy-choice").value,simulation,investment,accounts,consolidation_account_id:(S.accounts.find(a=>a.primary)||S.accounts[0])?.id,inflows:schedule(S.inflows,"inflow"),outflows:schedule(S.outflows,"outflow"),transfer_fees:{default_inter_bank_fee:$("inter-fee").value.trim()===""?null:Number($("inter-fee").value),same_bank_fee:$("same-fee").value.trim()===""?null:Number($("same-fee").value),custom_fees:S.customFees},compound:$("compound").checked,ait_enabled:$("ait").checked,actual_leap_year:$("leap-year").checked,gaml_settings:{beam_width:Number($("beam-width").value),max_local_branches:$("local-branches").value===""?null:Number($("local-branches").value),max_decisions:$("unlimited-decision-cap").checked?null:Number($("decision-cap").value),time_limit_ms:Number($("time-limit-seconds").value)*1000},greedy_settings:{tenor_tiebreaker:$("tenor-tiebreaker").value,plan_tenor_tiebreaker:$("plan-tenor-tiebreaker").value},gss_settings:{small_period_days:Number($("small-period-days").value||30)}}
 }
 async function getOptions(ids) {
- const out=[];
- for (const bank of [...new Set(ids)]) {
+ const lists=await Promise.all([...new Set(ids)].map(async bank=>{
   if (!S.cache.has(bank)) {
    const row=S.index[bank];
    if (!row) throw Error("No FD option index entry for "+bank);
@@ -195,9 +212,9 @@ async function getOptions(ids) {
    if(!opts.length)throw Error((S.banks[bank]?.name||bank)+" has no valid FD products in the current dataset. "+rejected.join("; "));
    S.cache.set(bank,opts);
   }
-  out.push(...S.cache.get(bank));
- }
- return out;
+  return S.cache.get(bank);
+ }));
+ return lists.flat();
 }
 function applyConfig(x){if(!x||typeof x!=="object"||!x.investment||!x.accounts)throw Error("Invalid scenario configuration.");x.gaml_settings=x.gaml_settings??x.gaml??x.strategy_settings?.gaml??{};x.greedy_settings=x.greedy_settings??x.greedy??x.strategy_settings?.greedy??{};x.gss_settings=x.gss_settings??x.gss??x.strategy_settings?.gss??{};
  const startDate=importDate(x.investment.start_date,"",{today:today()}),legacyTimeBased=x.simulation?.mode==="time_based",mode=["goal","continuous"].includes(x.simulation?.mode)?x.simulation.mode:"scoped",projection=x.simulation?.continuous?.projection??"10y",endDate=mode!=="scoped"?(startDate?formatISODate(addPeriod(startDate,mode==="goal"?"30y":projection)):""):legacyTimeBased?formatISODate(addPeriod(startDate,x.simulation.duration)):importDate(x.investment.end_date,"",{startDate,today:today()}),period={startDate,endDate,today:today()};
@@ -212,15 +229,15 @@ function applyConfig(x){if(!x||typeof x!=="object"||!x.investment||!x.accounts)t
  S.accounts=Object.entries(x.accounts||{}).map(([k,a])=>({id:k,bank_id:a.bank_id,label:a.label||k,balance:a.balance??0,products:a.efd_only===true?"efd":(a.supports_efd??true)?"all":"standard",primary:k===x.consolidation_account_id}));
  S.inflows=(x.inflows||[]).map(a=>({id:id(),...importCashPlan(a,period)}));
  S.outflows=(x.outflows||[]).map(a=>({id:id(),...importCashPlan(a,period),policy:a.payment_policy||"strict"}));
- $("include-senior-fds").checked=x.fd_eligibility?.include_senior===true;$("include-minor-fds").checked=x.fd_eligibility?.include_minor===true;$("strategy-choice").value=["greedy","gaml","gss"].includes(x.strategy)?x.strategy:"gaml";syncStrategySettings();$("inter-fee").value=x.transfer_fees?.default_inter_bank_fee??30;$("same-fee").value=x.transfer_fees?.same_bank_fee??0;S.customFees=x.transfer_fees?.custom_fees??[];renderCustomFees();$("compound").checked=!!x.compound;$("ait").checked=x.ait_enabled??true;$("leap-year").checked=x.actual_leap_year??true;$("beam-width").value=x.gaml_settings?.beam_width??256;$("local-branches").value=x.gaml_settings.max_local_branches===null?"":x.gaml_settings.max_local_branches??128;const hasCap=Object.prototype.hasOwnProperty.call(x.gaml_settings,"max_decisions")||Object.prototype.hasOwnProperty.call(x.gaml_settings,"state_cap");const configuredCap=Object.prototype.hasOwnProperty.call(x.gaml_settings,"max_decisions")?x.gaml_settings.max_decisions:x.gaml_settings.state_cap??10000;$("unlimited-decision-cap").checked=hasCap&&configuredCap===null;$("decision-cap").disabled=hasCap&&configuredCap===null;$("decision-cap").value=configuredCap===null?10000:configuredCap;$("time-limit-seconds").value=(x.gaml_settings?.time_limit_ms??30000)/1000;$("tenor-tiebreaker").value=x.greedy_settings?.tenor_tiebreaker??"shortest";$("plan-tenor-tiebreaker").value=x.greedy_settings?.plan_tenor_tiebreaker??"shortest";$("small-period-days").value=x.gss_settings?.small_period_days??30;renderAccounts();renderSchedules();clearFieldErrors();err("")}
+ $("include-senior-fds").checked=x.fd_eligibility?.include_senior===true;$("include-minor-fds").checked=x.fd_eligibility?.include_minor===true;$("include-finance-companies").checked=x.finance_companies?.include===true;S.excludedCompanies=new Set((x.finance_companies?.excluded??[]).filter(id=>isFinanceCompany(S.banks[id])&&hasRates(id)));syncCompanies();$("strategy-choice").value=["greedy","gaml","gss"].includes(x.strategy)?x.strategy:"gaml";syncStrategySettings();$("inter-fee").value=x.transfer_fees?.default_inter_bank_fee??30;$("same-fee").value=x.transfer_fees?.same_bank_fee??0;S.customFees=x.transfer_fees?.custom_fees??[];renderCustomFees();$("compound").checked=!!x.compound;$("ait").checked=x.ait_enabled??true;$("leap-year").checked=x.actual_leap_year??true;$("beam-width").value=x.gaml_settings?.beam_width??256;$("local-branches").value=x.gaml_settings.max_local_branches===null?"":x.gaml_settings.max_local_branches??128;const hasCap=Object.prototype.hasOwnProperty.call(x.gaml_settings,"max_decisions")||Object.prototype.hasOwnProperty.call(x.gaml_settings,"state_cap");const configuredCap=Object.prototype.hasOwnProperty.call(x.gaml_settings,"max_decisions")?x.gaml_settings.max_decisions:x.gaml_settings.state_cap??10000;$("unlimited-decision-cap").checked=hasCap&&configuredCap===null;$("decision-cap").disabled=hasCap&&configuredCap===null;$("decision-cap").value=configuredCap===null?10000:configuredCap;$("time-limit-seconds").value=(x.gaml_settings?.time_limit_ms??30000)/1000;$("tenor-tiebreaker").value=x.greedy_settings?.tenor_tiebreaker??"shortest";$("plan-tenor-tiebreaker").value=x.greedy_settings?.plan_tenor_tiebreaker??"shortest";$("small-period-days").value=x.gss_settings?.small_period_days??30;renderAccounts();renderSchedules();clearFieldErrors();err("")}
 function renderCustomFees(){const bank=id=>S.banks[id]?.name||id;$("custom-fees").hidden=!S.customFees.length;$("custom-fees-list").textContent=S.customFees.map(fee=>bank(fee.from_bank_id)+" → "+bank(fee.to_bank_id)+": LKR "+Number(fee.amount).toFixed(2)).join("; ")}
-function saveDraft(){try{const draft=raw();localStorage.setItem(STORAGE_KEY,JSON.stringify(draft));S.raw=draft}catch(e){console.warn("FD Cal draft could not be saved:",e)}}
-function restoreDraft(){try{const saved=localStorage.getItem(STORAGE_KEY);if(!saved)return false;applyConfig(JSON.parse(saved));return true}catch(e){console.warn("FD Cal saved draft could not be restored:",e);try{localStorage.removeItem(STORAGE_KEY)}catch{}return false}}
+function saveDraft(){try{const draft=raw();saveDraftParts(localStorage,draft);S.raw=draft}catch(e){console.warn("FD Cal draft could not be saved:",e)}}
+function restoreDraft(){try{const saved=loadDraftParts(localStorage);if(!saved)return false;applyConfig({...raw(),...saved});return S.accounts.length>0}catch(e){console.warn("FD Cal saved draft could not be restored:",e);try{clearDraftParts(localStorage)}catch{}return false}}
 function clearSavedDraft(event){
  event.stopPropagation();
  if(!window.confirm("Clear the saved FD Cal draft from this browser? Current inputs will remain in this tab."))return;
  try{
-  localStorage.removeItem(STORAGE_KEY);
+  clearDraftParts(localStorage);
   S.raw=null;
   $("draft-storage-status").textContent="Saved draft cleared from this browser. Current inputs remain in this tab; editing them will save a new draft.";
  }catch(error){
@@ -355,6 +372,11 @@ function setupPrivacyControls(){
 function wire(){
  $("remove-custom-fees").onclick=()=>{S.customFees=[];renderCustomFees();markFormEdited();saveDraft()};
  $("clear-draft").addEventListener("click",clearSavedDraft);
+ const companyBoxes=()=>[...$("finance-company-list").querySelectorAll("[data-company]:not(:disabled)")];
+ $("include-finance-companies").addEventListener("change",syncCompanies);
+ $("finance-company-list").addEventListener("change",event=>chooseCompanies([event.target],event.target.checked));
+ $("select-all-companies").onclick=()=>{chooseCompanies(companyBoxes(),true);markFormEdited()};
+ $("clear-all-companies").onclick=()=>{chooseCompanies(companyBoxes(),false);markFormEdited()};
  document.addEventListener("click",event=>{
   const tip=event.target.closest?.(".help-tip")||null;
   document.querySelectorAll('.help-tip[aria-expanded="true"]').forEach(openTip=>{
@@ -397,7 +419,7 @@ $("start-date").addEventListener("change",()=>{if(simulationMode()!=="scoped")fo
       ?"Preparing the updated scenario; the current computation continues until the new scenario is ready…"
       :"Loading bank rates and preparing the simulation…";
     await nextPaint();
-    const options=await getOptions(S.accounts.map(a=>a.bank_id));
+    const options=await getOptions(scenarioBankIds(x,S.banks,S.index));
     if(submissionId!==S.submissionSequence)return;
     const c=validateConfiguration(x,{bankRegistry:S.banks,bankKeyById:S.keys,options,today:today()});
     c.bank_registry=S.banks;c.bank_dataset_registry=S.index;c.options_path="data/fd_options/fd_options.csv";
@@ -461,7 +483,7 @@ $("start-date").addEventListener("change",()=>{if(simulationMode()!=="scoped")fo
  };
  $("cancel-run").onclick=()=>{if(S.workerRunner.cancel("Cancelled by user."))$("simulation-status").textContent="Cancelling simulation…"};
  window.addEventListener("pagehide",()=>{S.workerRunner.cancel("Page is closing.");stopElapsedTimer()},{once:true});
- $("export-config").onclick=()=>{try{exportRaw()}catch(e){err(e.message)}};$("import-config").onclick=()=>$("config-file").click();$("config-file").onchange=async e=>{let f=e.target.files?.[0];if(!f)return;try{let x=validateConfigurationShape(JSON.parse(await f.text()));if((x.strategy??"absolute")==="absolute")throw Error("Absolute R is CLI-only. Select Greedy or Absolute R+ in the CLI configuration before importing into the browser.");const ids=Object.values(x.accounts).map(a=>a.bank_id);const options=await getOptions(ids);validateConfiguration(x,{bankRegistry:S.banks,bankKeyById:S.keys,options,today:today()});applyConfig(x);saveDraft()}catch(ex){showError(ex.message||String(ex),"Import failed: "+(ex.message||String(ex)))}e.target.value=""};
+ $("export-config").onclick=()=>{try{exportRaw()}catch(e){err(e.message)}};$("import-config").onclick=()=>$("config-file").click();$("config-file").onchange=async e=>{let f=e.target.files?.[0];if(!f)return;try{let x=validateConfigurationShape(JSON.parse(await f.text()));if((x.strategy??"absolute")==="absolute")throw Error("Absolute R is CLI-only. Select Greedy or Absolute R+ in the CLI configuration before importing into the browser.");const options=await getOptions(scenarioBankIds(x,S.banks,S.index));validateConfiguration(x,{bankRegistry:S.banks,bankKeyById:S.keys,options,today:today()});applyConfig(x);saveDraft()}catch(ex){showError(ex.message||String(ex),"Import failed: "+(ex.message||String(ex)))}e.target.value=""};
 }
 setupPrivacyControls();
 init();

@@ -48,7 +48,7 @@ function optimisticGrowth(options, start, end, { compound, actual_leap_year, ait
  * @param refine optional slower strategy used to look for an even earlier date
  */
 export function planGoal({
-  input, target, strategies, exact = false, refine = null, time_limit_ms = 0, clock = () => performance.now()
+  input, shortlist = input, target, strategies, exact = false, refine = null, time_limit_ms = 0, clock = () => performance.now()
 }) {
   target = Number(target);
   if (!Number.isFinite(target) || target <= 0) throw new RangeError("Goal target must be greater than zero.");
@@ -89,11 +89,12 @@ export function planGoal({
     }));
   };
 
-  const simulate = (strategy, day) => {
+  // The exact search picks from every product; the other strategies use the shortlist.
+  const simulate = (strategy, day, scenario = shortlist) => {
     const end = dateOn(day), endKey = formatISODate(end);
     simulations++;
     const result = new SimulationEngine().run(strategy, {
-      ...input, start, end, simulation: { mode: "scoped" }, consolidation_account_id: goalAccountId,
+      ...scenario, start, end, simulation: { mode: "scoped" }, consolidation_account_id: goalAccountId,
       inflow_schedule: upTo(input.inflow_schedule, endKey),
       outflow_schedule: upTo(input.outflow_schedule, endKey)
     });
@@ -102,10 +103,10 @@ export function planGoal({
     return { day, result, value };
   };
 
-  const attempt = (strategy, day) => {
+  const attempt = (strategy, day, scenario = shortlist) => {
     const { strategy: recorder, decisions } = recordDecisions(strategy);
     try {
-      return { ...simulate(recorder, day), strategy, decisions };
+      return { ...simulate(recorder, day, scenario), strategy, decisions, scenario };
     } catch (error) {
       // Strategies throw when a strict outflow cannot be paid by this date.
       if (/strict outflow/i.test(String(error?.message))) return { day, value: -Infinity, strategy, decisions };
@@ -123,7 +124,7 @@ export function planGoal({
     const days = [settled, ...inflowDays.filter(day => day > settled)]
       .filter(day => day < plan.day).sort((a, b) => a - b);
     for (const day of days) {
-      const shorter = simulate(replayDecisions(plan.strategy, plan.decisions), day);
+      const shorter = simulate(replayDecisions(plan.strategy, plan.decisions), day, plan.scenario);
       if (reached(shorter)) return { ...plan, ...shorter };
     }
     return plan;
@@ -217,7 +218,7 @@ export function planGoal({
       reader, settings: planSettings(strategies[0]), ...options
     });
     const found = search();
-    const plan = found && attempt(found.strategy, found.day);
+    const plan = found && attempt(found.strategy, found.day, input);
     if (plan && reached(plan)) best = plan;
     const limited = funded > 1 ? search({ limit_only: true, target: target - POOLED_ROUNDING }) : best && found;
     if (limited) {

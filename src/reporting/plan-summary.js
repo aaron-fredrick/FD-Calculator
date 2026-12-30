@@ -1,4 +1,5 @@
 import { CUMULATIVE, INSTALLMENT } from "../core/models.js";
+import { DEPOSIT_INSURANCE_LIMIT, isFinanceCompany } from "../core/finance-companies.js";
 import { percentage } from "./planned-modes.js";
 
 const DAY_MS = 86_400_000, EPS = 0.005;
@@ -111,6 +112,30 @@ function transfersOn(events) {
   });
 }
 
+const listed = names => new Intl.ListFormat("en-GB").format(names);
+
+/** What to know before putting money in finance companies. */
+function companyNotices(deposits, config) {
+  const companies = new Map(config.accounts.filter(account => isFinanceCompany(config.bank_registry?.[account.bank_id]))
+    .map(account => [account.id, account.bank_id]));
+  const held = new Map();
+  for (const deposit of deposits) {
+    const bank = companies.get(deposit.account_id);
+    if (bank) held.set(bank, [...(held.get(bank) ?? []), deposit]);
+  }
+  if (!held.size) return [];
+  const names = [...held.keys()].map(bank => config.bank_registry[bank].name);
+  const most = list => Math.max(...list.map(item => list
+    .filter(other => other.start <= item.start && other.end > item.start).reduce((sum, other) => sum + other.principal, 0)));
+  const over = [...held].filter(([, list]) => most(list) > DEPOSIT_INSURANCE_LIMIT)
+    .map(([bank, list]) => config.bank_registry[bank].name + " (up to LKR " + amount(most(list)) + ")");
+  return [
+    "This plan uses " + listed(names) + ". Open an account with " + (names.length > 1 ? "each company" : "the company") + " before your first deposit there.",
+    ...(over.length ? ["Deposit insurance covers up to LKR " + DEPOSIT_INSURANCE_LIMIT.toLocaleString("en-LK") +
+      " per person at each company. This plan goes above that at " + listed(over) + "."] : [])
+  ];
+}
+
 /**
  * Everything a person needs to follow a finished plan, in plain words.
  * Ongoing plans stop at the projection date, because later dates only let deposits mature.
@@ -149,5 +174,5 @@ export function planSummary(result, config) {
     text: "Leave your money where it is",
     detail: "There is nothing to open or move until " + plainDate(steps[0].date) + "."
   }] });
-  return { headline: headline(result, config), deposits, steps };
+  return { headline: headline(result, config), notices: companyNotices(deposits, config), deposits, steps };
 }

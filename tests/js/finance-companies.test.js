@@ -1,0 +1,138 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { validateConfiguration } from "../../src/core/configuration.js";
+import { validateConfigurationShape } from "../../src/core/config-schema.js";
+import { includedFinanceCompanies, isFinanceCompany, scenarioBankIds, shortlistCompanies } from "../../src/core/finance-companies.js";
+import { FDOption } from "../../src/core/models.js";
+import { configurationForReport } from "../../src/core/simulation-modes.js";
+import { loadBankCatalogue, loadFDOptions } from "../../src/io/data-loader.js";
+import { parseCSV } from "../../src/io/csv.js";
+import { readFileSync } from "node:fs";
+import { planSummary } from "../../src/reporting/plan-summary.js";
+import { runSimulationTask } from "../../src/web/simulation-task.js";
+
+const INDEX = fileURLToPath(new URL("../../data/fd_options/fd_options.csv", import.meta.url));
+const registry = await loadBankCatalogue();
+const index = Object.fromEntries(parseCSV(readFileSync(INDEX, "utf8")).map(row => [row.bank_id, row]));
+const keys = Object.fromEntries(Object.values(index).map(row => [row.bank_id, row.bank_key]));
+const listed = Object.keys(registry).filter(id => isFinanceCompany(registry[id]));
+
+const scenario = (extra = {}) => ({
+  strategy: "gaml", investment: { start_date: "2026-12-30", end_date: "2027-12-30" },
+  accounts: { main: { bank_id: "LK_COMMERCIAL_BANK_OF_CEYLON", label: "Main", balance: 500000 } },
+  consolidation_account_id: "main", ...extra
+});
+async function validated(raw) {
+  const options = await loadFDOptions(INDEX, scenarioBankIds(raw, registry, index));
+  const config = validateConfiguration(raw, { bankRegistry: registry, bankKeyById: keys, options, today: "2026-12-30" });
+  config.bank_registry = registry;
+  return config;
+}
+const run = config => {
+  const result = runSimulationTask(config);
+  return { result, reported: configurationForReport(config, result) };
+};
+
+test("every licensed finance company is in the catalogue with a LKR 25 transfer fee", () => {
+  assert.equal(listed.length, 30);
+  for (const id of listed) {
+    assert.equal(registry[id].intra_bank_transfer_fee, "0", id);
+    assert.equal(registry[id].domestic_inter_bank_transfer_fee, "25", id);
+    assert.ok(index[id], id + " needs an index entry");
+  }
+});
+
+test("finance company rates are complete, unique and senior rates state their age rule", async () => {
+  const withRates = listed.filter(id => index[id].research_status !== "no_public_rate_verified");
+  assert.equal(withRates.length, 28);
+  const options = await loadFDOptions(INDEX, withRates);
+  for (const id of withRates) {
+    const own = options.filter(option => option.bank_id === id);
+    assert.equal(new Set(own.map(option => option.label)).size, own.length, id + " repeats a label");
+    assert.ok(own.some(option => option.customer_segment === "general"), id);
+  }
+  for (const option of options) {
+    const name = option.bank_id + " " + option.label;
+    assert.ok(option.annual_rate >= 5 && option.annual_rate <= 18, name);
+    assert.ok(option.min_amount >= 1000 && /^https:/.test(option.source_url), name);
+    if (option.customer_segment === "senior") assert.equal(option.min_age, 60, name);
+  }
+});
+
+test("finance companies stay out of a plan unless they are included", async () => {
+  for (const raw of [scenario(), scenario({ finance_companies: { include: false, excluded: [] } })]) {
+    assert.deepEqual(includedFinanceCompanies(raw, registry, index), []);
+    const config = await validated(raw);
+    assert.deepEqual(config.accounts.map(account => account.id), ["main"]);
+  }
+});
+
+test("an included company needs no account from the user, and an unticked one is never used", async () => {
+  const everyone = await validated(scenario({ finance_companies: { include: true } }));
+  assert.equal(everyone.accounts.length, 29);
+  assert.equal(everyone.consolidation_account_id, "main");
+  assert.ok(everyone.accounts.slice(1).every(account => account.balance === 0));
+
+  const excluded = listed.filter(id => id !== "LK_LB_FINANCE" && id !== "LK_CENTRAL_FINANCE");
+  const { result, reported } = run(await validated(scenario({ finance_companies: { include: true, excluded } })));
+  assert.deepEqual([...new Set(result.bookings.map(booking => booking.bank_id))], ["LK_LB_FINANCE"]);
+  // One transfer there and one back.
+  assert.equal(result.total_transfer_fees, 50);
+  assert.deepEqual(reported.accounts.map(account => account.label), ["Main", "LB Finance PLC"]);
+  assert.deepEqual(Object.keys(result.accounts), ["main", "LK_LB_FINANCE"]);
+});
+
+test("a company the user already has an account at is not added twice", async () => {
+  const raw = scenario({ finance_companies: { include: true } });
+  raw.accounts.own = { bank_id: "LK_LB_FINANCE", label: "My LB account", balance: 0 };
+  const config = await validated(raw);
+  assert.deepEqual(config.accounts.filter(account => account.bank_id === "LK_LB_FINANCE").map(account => account.id), ["own"]);
+});
+
+test("including more companies never lowers the proven result of a single deposit plan", async () => {
+  const banks = run(await validated(scenario())).result;
+  const all = run(await validated(scenario({ finance_companies: { include: true } }))).result;
+  assert.ok(all.range_outcome.best_proven);
+  assert.ok(all.range_outcome.value > banks.range_outcome.value);
+});
+
+test("results name the companies to open accounts with and warn above the insurance limit", async () => {
+  const only = id => ({ include: true, excluded: listed.filter(item => item !== id) });
+  const small = run(await validated(scenario({ finance_companies: only("LK_LB_FINANCE") })));
+  const notices = planSummary(small.result, small.reported).notices;
+  assert.equal(notices.length, 1);
+  assert.match(notices[0], /uses LB Finance PLC\. Open an account with the company/);
+
+  const raw = scenario({ finance_companies: only("LK_LB_FINANCE") });
+  raw.accounts.main.balance = 2_000_000;
+  const large = run(await validated(raw));
+  assert.match(planSummary(large.result, large.reported).notices[1], /covers up to LKR 1,100,000 per person at each company.*LB Finance PLC \(up to LKR 1,999,975\.00\)/);
+
+  const banks = run(await validated(scenario()));
+  assert.deepEqual(planSummary(banks.result, banks.reported).notices, []);
+});
+
+test("the shortlist keeps the best product for every term, payout and minimum", () => {
+  const option = (bank_id, period_str, annual_rate, min_amount) =>
+    new FDOption({ label: [bank_id, period_str, annual_rate].join(" "), bank_id, period_str, annual_rate, min_amount });
+  const accounts = ["BANK", "A", "B", "C"].map(id => ({ id, bank_identity: id }));
+  const options = [
+    option("BANK", "3m", 1, 5000),
+    option("A", "3m", 10, 5000), option("B", "3m", 11, 50000), option("C", "3m", 9.5, 5000),
+    option("B", "6m", 10, 5000), option("C", "6m", 10, 5000)
+  ];
+  const short = shortlistCompanies({ accounts, options }, ["A", "B", "C"]);
+  assert.deepEqual(short.options.map(item => item.label), ["BANK 3m 1", "A 3m 10", "B 3m 11", "B 6m 10"]);
+  assert.deepEqual(short.accounts.map(account => account.id), ["BANK", "A", "B"]);
+  const untouched = { accounts, options };
+  assert.equal(shortlistCompanies(untouched, []), untouched);
+});
+
+test("finance company settings are checked", async () => {
+  for (const [value, message] of [
+    [true, /must be an object/], [{ include: "yes" }, /include: must be boolean/],
+    [{ excluded: "LK_LB_FINANCE" }, /excluded: must be an array/], [{ excluded: ["A", "A"] }, /different/], [{ only: [] }, /unknown property/]
+  ]) assert.throws(() => validateConfigurationShape(scenario({ finance_companies: value })), message);
+  await assert.rejects(validated(scenario({ finance_companies: { include: true, excluded: ["LK_DFCC_BANK"] } })), /unknown finance company LK_DFCC_BANK/);
+});

@@ -1,4 +1,4 @@
-import { addPeriod, daysBetween, parsePeriodDays } from "./dates.js";
+import { addPeriod, daysBetween, parseISODate, parsePeriodDays } from "./dates.js";
 import { calcInterest } from "./interest.js";
 
 export const CUMULATIVE = "cumulative";
@@ -13,6 +13,27 @@ export const AIT_ASSUMPTION = Object.freeze({
   source_url: "https://www.ird.gov.lk/en/publications/Circulars_Circulars/SEC_2025_E_02_E.pdf"
 });
 export const AIT_RATE = AIT_ASSUMPTION.rate;
+
+const KNOWN_SCHEDULE_LIMIT = 100_000;
+/** Payment dates by term, payout interval and start day. Products of many banks share them. */
+const knownSchedules = new Map();
+
+/** Every payment date of a periodic deposit, ending with its maturity. */
+function paymentDates(start, period, payoutPeriod) {
+  const key = period + "|" + payoutPeriod + "|" + start.getTime();
+  const known = knownSchedules.get(key);
+  if (known) return known;
+  const maturity = addPeriod(start, period), dates = [];
+  for (let step = 1; ; step++) {
+    const date = addPeriod(start, payoutPeriod, step);
+    if (date >= maturity) break;
+    dates.push(date);
+  }
+  dates.push(maturity);
+  if (knownSchedules.size >= KNOWN_SCHEDULE_LIMIT) knownSchedules.clear();
+  knownSchedules.set(key, dates);
+  return dates;
+}
 
 export class Account {
   constructor({ id, bank_id = "", bank_key = "", label = "", balance = 0, supports_efd = true, efd_only = false }) {
@@ -113,20 +134,14 @@ export class FDOption {
       return [{ date: maturity, amount: principal + calcInterest(principal, this.annual_rate, tenorDays, start, compound, actualLeapYear) }];
     }
     if (this.payout_type === PERIODIC_INTEREST) {
-      const flows = [];
-      let current = start;
-      for (let step = 1; ; step++) {
-        const payDate = addPeriod(start, this.payout_period_str, step);
-        if (payDate >= maturity) {
-          const days = daysBetween(current, maturity);
-          const interest = days > 0 ? calcInterest(principal, this.annual_rate, days, current, compound, actualLeapYear) : 0;
-          flows.push({ date: maturity, amount: principal + interest });
-          break;
-        }
-        flows.push({ date: payDate, amount: calcInterest(principal, this.annual_rate, daysBetween(current, payDate), current, compound, actualLeapYear) });
-        current = payDate;
-      }
-      return flows;
+      let current = parseISODate(start);
+      const dates = paymentDates(current, this.period_str, this.payout_period_str);
+      return dates.map((date, index) => {
+        const interest = calcInterest(principal, this.annual_rate, daysBetween(current, date), current, compound, actualLeapYear);
+        current = date;
+        // Dates are copied because the shared schedule must not change.
+        return { date: new Date(date), amount: index === dates.length - 1 ? principal + interest : interest };
+      });
     }
     const dates = [];
     for (let step = 1; ; step++) {
