@@ -10,6 +10,8 @@ import {importCashPlan,importDate,intervalChoices} from "./scenario-import.js";
 import {animateRemoval,animateNewRows,animateEntrance,transitionStrategySettings,scrollElementIntoView} from "./motion.js";
 import {generateHtmlReport} from "../reporting/html.js";
 import {goalConfidence,continuousNote,percentage,rangeConfidence} from "../reporting/planned-modes.js";
+import {planView} from "./plan-view.js";
+import {plainDate} from "../reporting/plan-summary.js";
 import {configurationForReport} from "../core/simulation-modes.js";
 const DATA_ROOT=new URL(import.meta.url).pathname.includes("/src/web/")?"../../data/":"../data/";
 const $=id=>document.getElementById(id),STORAGE_KEY="fd-cal:draft:v1",S={banks:{},index:{},keys:{},cache:new Map(),lastSimulationKey:null,accounts:[],inflows:[],outflows:[],customFees:[],url:null,raw:null,workerRunner:new SimulationWorkerRunner(),activeRunId:0,submissionSequence:0,isPreparing:false,formEditedWhileRunning:false,computeStartedAt:null,computeTimer:null};
@@ -88,7 +90,7 @@ function clearFieldErrors(){
 }
 function markField(el,message){
  if(!el)return;
- const label=el.closest("label")||el.parentElement;
+ const label=el.closest(".choice")||el.closest("label")||el.parentElement;
  if(!label)return;
  label.classList.add("invalid-field");
  el.setAttribute("aria-invalid","true");
@@ -137,10 +139,10 @@ function bankDisclosure(bankId){
 }
 function bankOptions(selected){return Object.entries(S.banks).sort((a,b)=>a[1].name.localeCompare(b[1].name)).map(([k,b])=>{let ok=S.index[k]?.research_status!=="no_public_rate_verified";return '<option value="'+esc(k)+'" '+(k===selected?"selected":"")+' '+(!ok?"disabled":"")+'>'+esc(b.name)+(ok?"":" — no rate data")+'</option>'}).join("")}
 function accountOptions(selected){return S.accounts.map(a=>'<option value="'+esc(a.id)+'" '+(a.id===selected?"selected":"")+'>'+esc(a.label||a.id)+'</option>').join("")}
-const PRODUCT_CHOICES=[["standard","Standard FDs only"],["all","Standard and eFDs"],["efd","eFDs only"]];
-function productOptions(selected){return PRODUCT_CHOICES.map(([value,label])=>'<option value="'+value+'" '+(value===selected?"selected":"")+'>'+label+'</option>').join("")}
-function renderAccounts(){const existingIds=new Set([...$("accounts-list").querySelectorAll(".account")].map(card=>card.dataset.id)); $("accounts-list").innerHTML=S.accounts.map((a,i)=>'<article class="account '+(a.primary?"is-consolidation":"")+'" data-id="'+esc(a.id)+'"><div class="item-head"><b>Account '+(i+1)+'</b><label class="primary-radio"><input type="radio" name="primary" value="'+esc(a.id)+'" '+(a.primary?"checked":"")+'> <span data-primary-label>'+primaryLabel()+'</span></label><button class="remove-icon" data-remove-account="'+esc(a.id)+'" type="button" aria-label="Remove account" title="Remove account"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="trash-lid" d="M4 6.5h16M9 6.5V4h6v2.5"/><path d="M6.5 7.5 7.5 20h9l1-12.5M10 10.5v6M14 10.5v6"/></svg></button></div><div class="account-fields"><label>Bank<select data-bank>'+bankOptions(a.bank_id)+'</select></label><label>Account label<input data-label value="'+esc(a.label)+'" placeholder="Main savings"></label><label>Starting balance (LKR)<input data-balance type="number" min="0" step=".01" value="'+a.balance+'"></label><label>FD products<select data-products>'+productOptions(a.products)+'</select></label></div><small class="bank-source-disclosure" data-bank-source>'+bankDisclosure(a.bank_id)+'</small></article>').join("");animateNewRows($("accounts-list"),".account",existingIds);}
-function syncAccounts(){document.querySelectorAll(".account").forEach(c=>{let a=S.accounts.find(x=>x.id===c.dataset.id);if(a){a.bank_id=c.querySelector("[data-bank]").value;a.label=c.querySelector("[data-label]").value.trim();a.balance=c.querySelector("[data-balance]").value;a.products=c.querySelector("[data-products]").value}})}
+const PRODUCT_CHOICES=[["standard","Standard only"],["all","Both"],["efd","eFDs only"]];
+function productChoice(selected,position){return '<fieldset class="choice"><legend>Which FDs can this account open?</legend><div class="segments">'+PRODUCT_CHOICES.map(([value,label])=>'<label><input type="radio" name="products-'+position+'" data-products value="'+value+'" '+(value===selected?"checked":"")+'><span>'+label+'</span></label>').join("")+'</div></fieldset>'}
+function renderAccounts(){const existingIds=new Set([...$("accounts-list").querySelectorAll(".account")].map(card=>card.dataset.id)); $("accounts-list").innerHTML=S.accounts.map((a,i)=>'<article class="account '+(a.primary?"is-consolidation":"")+'" data-id="'+esc(a.id)+'"><div class="item-head"><b>Account '+(i+1)+'</b><label class="primary-radio"><input type="radio" name="primary" value="'+esc(a.id)+'" '+(a.primary?"checked":"")+'> <span data-primary-label>'+primaryLabel()+'</span></label><button class="remove-icon" data-remove-account="'+esc(a.id)+'" type="button" aria-label="Remove account" title="Remove account"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="trash-lid" d="M4 6.5h16M9 6.5V4h6v2.5"/><path d="M6.5 7.5 7.5 20h9l1-12.5M10 10.5v6M14 10.5v6"/></svg></button></div><div class="account-fields"><label>Bank<select data-bank>'+bankOptions(a.bank_id)+'</select></label><label>Account label<input data-label value="'+esc(a.label)+'" placeholder="Main savings"></label><label>Starting balance (LKR)<input data-balance type="number" min="0" step=".01" value="'+a.balance+'"></label>'+productChoice(a.products,i)+'</div><small class="bank-source-disclosure" data-bank-source>'+bankDisclosure(a.bank_id)+'</small></article>').join("");animateNewRows($("accounts-list"),".account",existingIds);}
+function syncAccounts(){document.querySelectorAll(".account").forEach(c=>{let a=S.accounts.find(x=>x.id===c.dataset.id);if(a){a.bank_id=c.querySelector("[data-bank]").value;a.label=c.querySelector("[data-label]").value.trim();a.balance=c.querySelector("[data-balance]").value;a.products=c.querySelector("[data-products]:checked").value}})}
 function addAccount(bank=Object.keys(S.banks).find(k=>S.index[k]?.research_status!=="no_public_rate_verified")){if(!bank)return;S.accounts.push({id:"account_"+id(),bank_id:bank,label:S.banks[bank].name+" account",balance:0,products:"standard",primary:!S.accounts.length});renderAccounts();renderSchedules()}
 function scheduleDates(value){return (Array.isArray(value)?value:String(value??"").split(",")).map(v=>String(v).trim()).filter(Boolean)}
 function renderOne(kind){const container=$(kind+"s-list"),existingIds=new Set([...container.querySelectorAll(".schedule")].map(card=>card.dataset.id));let list=S[kind+"s"];container.innerHTML=list.map((x,i)=>'<article class="schedule" data-kind="'+kind+'" data-id="'+x.id+'"><div class="item-head"><b>'+(kind==="inflow"?"Inflow ":"Outflow ")+(i+1)+'</b><button class="remove-icon" data-remove="'+x.id+'" type="button" aria-label="Remove '+(kind==="inflow"?"inflow":"outflow")+'" title="Remove '+(kind==="inflow"?"inflow":"outflow")+'" ><svg viewBox="0 0 24 24" aria-hidden="true"><path class="trash-lid" d="M4 6.5h16M9 6.5V4h6v2.5"/><path d="M6.5 7.5 7.5 20h9l1-12.5M10 10.5v6M14 10.5v6"/></svg></button></div><div class="schedule-fields"><label>Name<input data-name value="'+esc(x.name)+'"></label><label>Amount (LKR)<input data-amount type="number" min=".01" step=".01" value="'+esc(x.amount)+'"></label><label>Account<select data-account>'+accountOptions(x.account_id)+'</select></label><label>Schedule<select data-type><option value="recurring" '+(x.type==="recurring"?"selected":"")+'>Recurring</option><option value="scheduled" '+(x.type==="scheduled"?"selected":"")+'>Specific dates</option></select></label><label data-recurring '+(x.type!=="recurring"?"hidden":"")+'><span>Interval</span><select data-interval>'+intervalChoices(x.interval).map(([v,label])=>'<option value="'+esc(v)+'" '+(x.interval===v?"selected":"")+'>'+label+'</option>').join("")+'</select></label><label data-recurring '+(x.type!=="recurring"?"hidden":"")+'><span>First date</span><input data-start type="date" value="'+esc(x.start_date)+'"></label><label data-recurring '+(x.type!=="recurring"?"hidden":"")+'><span>Last date</span><input data-end type="date" value="'+esc(x.end_date)+'"></label><label class="wide" data-scheduled '+(x.type!=="scheduled"?"hidden":"")+'><span>Specific dates</span><div class="date-entry-row"><input data-date-entry type="date" aria-label="Choose a cash-flow date"><button class="secondary small" type="button" data-add-date>Add date</button></div><input data-dates type="hidden" value="'+esc(x.dates||"")+'"><div class="date-chip-list" data-date-chips>'+(scheduleDates(x.dates).map(date=>'<span class="date-chip '+(date<$("start-date").value||date>effectiveEndDate()?"is-outside":"")+'">'+esc(date)+'<button type="button" data-remove-date="'+esc(date)+'" aria-label="Remove date '+esc(date)+'">×</button></span>').join("")||'<span class="muted date-empty">No dates added</span>')+'</div><small>Add one or more dates with the date picker. Dates must be within the simulation period.</small></label>'+(kind==="outflow"?'<label><span class="field-label">Payment policy<button class="help-tip" type="button" aria-label="Help: Strict: fail if the account cannot pay the full amount. Defer: carry the full unpaid amount forward. Best effort: pay what is available and carry any remainder forward." aria-expanded="false" data-tooltip="Strict: fail if the account cannot pay the full amount. Defer: carry the full unpaid amount forward. Best effort: pay what is available and carry any remainder forward.">?</button></span><select data-policy>'+["strict","defer","best_effort"].map(v=>'<option value="'+v+'" '+(x.policy===v?"selected":"")+'>'+({strict:"Strict",defer:"Defer",best_effort:"Best effort"}[v])+'</option>').join("")+'</select></label>':"")+'</div></article>').join("");animateNewRows(container,".schedule",existingIds)}
@@ -233,11 +235,12 @@ function results(r,c,html){
  S.url=URL.createObjectURL(new Blob([html],{type:"text/html"}));
  const goal=r.goal_outcome??null;
  const start=c.start.toISOString().slice(0,10),end=r.end_date.toISOString().slice(0,10);
+ $("plan-summary").innerHTML=planView(r,c);
  $("result-period").textContent=goal
   ? start+" — "+end+" · goal · "+r.strategy_name+" · "+(goal.achieved?(goal.stopping_reason==="goal_achieved_on_final_consolidation"?"reached only on final sweep ":"achieved ")+goal.achievement_date+" ("+goal.elapsed_days+" days)":"not reached · "+goal.stopping_reason)
-  : start+" — "+end+" · "+r.strategy_name+(r.range_outcome?" ("+r.range_outcome.planned_by+"). "+rangeConfidence(r.range_outcome):"");
+  : "Planned with "+r.strategy_name+(r.range_outcome&&r.range_outcome.planned_by!==r.strategy_name?" ("+r.range_outcome.planned_by+")":"")+"."+(r.range_outcome?" "+rangeConfidence(r.range_outcome):"");
  const balanceGoal=goal?.metric==="account_balance",continuous=r.continuous_outcome??null;
- if(balanceGoal)$("result-period").textContent="Goal reached on "+goal.achievement_date+", "+goal.elapsed_days+" days after you start. "+goalConfidence(goal);
+ if(balanceGoal)$("result-period").textContent=goalConfidence(goal);
  if(continuous)$("result-period").textContent="Repeat: "+continuous.steps.map(step=>step.option+" at "+(c.accounts.find(a=>a.id===step.account_id)?.label||step.account_id)).join("; ")+". "+continuousNote(continuous);
  const moneyValue=value=>"LKR "+Number(value??0).toLocaleString("en-LK",{minimumFractionDigits:2,maximumFractionDigits:2});
  const vals=balanceGoal?[
@@ -263,8 +266,8 @@ function results(r,c,html){
   ["Pre-withdrawal value",r.pre_withdrawal_value,"money"],["Outflows paid",r.total_outflows_paid,"money"],["Outstanding liabilities",r.outstanding_liabilities,"money"],["Closing net worth",r.closing_net_worth,"money"],["Capital invested",r.contributed_capital,"money"]
  ];
  $("metrics").innerHTML=vals.map((x,i)=>{
-  const value=x[2]==="money"?moneyValue(x[1]):x[2]==="days"?(x[1]===null||x[1]===undefined?"—":Number(x[1]).toLocaleString("en-LK")+" days"):esc(x[1]??"Not achieved");
-  return '<div class="metric '+(goal||continuous?i<2?"primary":"":i===3||i===4?"primary":"")+'"><small>'+x[0]+'</small><strong>'+value+'</strong></div>';
+  const value=x[2]==="money"?moneyValue(x[1]):x[2]==="days"?(x[1]===null||x[1]===undefined?"—":Number(x[1]).toLocaleString("en-LK")+" days"):x[2]==="date"&&x[1]?plainDate(x[1]):esc(x[1]??"Not achieved");
+  return '<div class="metric '+(goal||continuous?i<2?"is-key":"":i===3||i===4?"is-key":"")+'"><small>'+x[0]+'</small><strong>'+value+'</strong></div>';
  }).join("");
  $("download-report").onclick=()=>download(new Blob([html],{type:"text/html"}),"fd-cal-report.html");
  $("open-report").onclick=()=>window.open(S.url,"_blank","noopener");
@@ -389,7 +392,7 @@ $("start-date").addEventListener("change",()=>{if(simulationMode()!=="scoped")fo
     if(startingCapital+plannedInflows<=0)throw Error("No investable capital: enter a positive starting balance or add at least one inflow before running the simulation.");
     if(S.accounts.some(a=>!a.label))throw Error("Every account needs a label.");
     S.raw=x;
-    button.classList.add("is-loading");button.textContent="Preparing simulation…";
+    button.classList.add("is-loading");button.textContent="Preparing your plan…";
     status.textContent=S.workerRunner.active
       ?"Preparing the updated scenario; the current computation continues until the new scenario is ready…"
       :"Loading bank rates and preparing the simulation…";
@@ -419,7 +422,7 @@ $("start-date").addEventListener("change",()=>{if(simulationMode()!=="scoped")fo
       else if(run.deduplicated)computeStarted=true;
       else stopElapsedTimer();
     }
-    button.textContent=S.workerRunner.active?"Run updated scenario":"▶ Run simulation";
+    button.textContent=S.workerRunner.active?"Find updated plan":"Find my best plan";
     await nextPaint();
     console.info("[FD Cal][main] Awaiting worker result", {requestId,workerActive:!!S.workerRunner.active});
     const rawResult=await run.promise;
@@ -452,7 +455,7 @@ $("start-date").addEventListener("change",()=>{if(simulationMode()!=="scoped")fo
     if(submissionId===S.submissionSequence){
       S.isPreparing=false;
       cancelButton.hidden=true;button.disabled=false;button.classList.remove("is-loading");
-      button.textContent=S.workerRunner.active?"Run updated scenario":"▶ Run simulation";
+      button.textContent=S.workerRunner.active?"Find updated plan":"Find my best plan";
     }
   }
  };

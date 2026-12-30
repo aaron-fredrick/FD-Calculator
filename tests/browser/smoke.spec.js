@@ -371,17 +371,17 @@ test("importing a scenario keeps its schedules, dates, fees and limits", async (
 test("an account can be limited to eFDs only, and explains when its bank has none", async ({ page }) => {
   await page.goto("/web/");
   await expect(page.locator("#accounts-list .account")).toHaveCount(1);
-  const products = page.locator("#accounts-list [data-products]");
-  await expect(products).toHaveValue("standard");
+  const products = value => page.locator('#accounts-list [data-products][value="' + value + '"]');
+  await expect(products("standard")).toBeChecked();
   await page.locator("#accounts-list [data-bank]").selectOption("LK_COMMERCIAL_BANK_OF_CEYLON");
   await page.locator("#accounts-list [data-balance]").fill("500000");
-  await products.selectOption("efd");
+  await products("efd").check();
   await page.locator("#strategy-choice").selectOption("greedy");
   await page.locator("#run").click();
   await expect(page.locator("#results")).toBeVisible({ timeout: 30_000 });
 
   await page.reload();
-  await expect(products).toHaveValue("efd");
+  await expect(products("efd")).toBeChecked();
   await page.locator("#accounts-list [data-bank]").selectOption("LK_PEOPLES_BANK");
   await page.locator("#run").click();
   await expect(page.locator("#error")).toContainText("Account “People's Bank account” has no compatible FD products. It is set to eFDs only");
@@ -406,7 +406,7 @@ test("a savings goal finds a date, and the scenario survives a reload", async ({
   await page.locator("#goal-target").fill("1100000");
   await page.locator("#run").click();
   await expect(page.locator("#results")).toBeVisible({ timeout: 40_000 });
-  await expect(page.locator("#result-period")).toContainText("Goal reached on");
+  await expect(page.locator("#plan-summary")).toContainText("You could reach LKR 1,100,000.00 on");
   await expect(page.locator("#metrics")).toContainText("Time to goal");
 
   await page.reload();
@@ -433,4 +433,62 @@ test("ongoing growth shows the best repeating pattern", async ({ page }) => {
   await page.reload();
   await expect(page.locator("#simulation-mode")).toHaveValue("continuous");
   await expect(page.locator("#projection-period")).toHaveValue("5y");
+});
+
+test("the theme follows the device, can be chosen, and is kept on every page and in the report", async ({ page, context }) => {
+  const theme = target => target.evaluate(() => ({
+    name: document.documentElement.dataset.theme,
+    background: getComputedStyle(document.body).backgroundColor
+  }));
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/web/");
+  expect((await theme(page)).name).toBe("light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(async () => (await theme(page)).name).toBe("dark");
+  const dark = await theme(page);
+
+  await page.locator("#theme-choice").selectOption("light");
+  const light = await theme(page);
+  expect(light.name).toBe("light");
+  expect(light.background).not.toBe(dark.background);
+  await page.reload();
+  await expect(page.locator("#theme-choice")).toHaveValue("light");
+  expect(await theme(page)).toEqual(light);
+
+  await page.locator("#privacy-reject").click();
+  await page.locator("#accounts-list [data-balance]").fill("500000");
+  await page.locator("#strategy-choice").selectOption("greedy");
+  await page.locator("#run").click();
+  await expect(page.locator("#results")).toBeVisible({ timeout: 30_000 });
+  const [report] = await Promise.all([context.waitForEvent("page"), page.locator("#open-report").click()]);
+  await report.waitForLoadState();
+  expect((await theme(report)).name).toBe("light");
+  await report.locator("#theme-choice").selectOption("dark");
+  expect((await theme(report)).name).toBe("dark");
+
+  await page.goto("/web/privacy.html");
+  expect((await theme(page)).name).toBe("light");
+});
+
+test("the result says what to do and when, and fits a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto("/web/");
+  await page.locator("#privacy-reject").click();
+  await page.locator("#accounts-list [data-balance]").fill("500000");
+  await page.locator("#run").click();
+  await expect(page.locator("#results")).toBeVisible({ timeout: 40_000 });
+  await expect(page.locator("#simulation-edit-note")).toBeHidden();
+  const plan = page.locator("#plan-summary");
+  await expect(plan).toContainText("you could have");
+  await expect(plan.locator(".plan-value")).toContainText(/^LKR [\d,]+\.\d\d$/);
+  await expect(plan.locator(".plan-steps li").first()).toContainText(/Open a .+ with [\d,]+\.\d\d/);
+  expect(await plan.locator(".ladder-bar").count()).toBeGreaterThan(0);
+  const key = page.locator("#metrics .metric.is-key").first();
+  const background = () => key.evaluate(node => getComputedStyle(node).backgroundColor);
+  await page.mouse.move(0, 0);
+  const resting = await background();
+  await key.hover();
+  await page.waitForTimeout(400);
+  expect(await background()).toBe(resting);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
