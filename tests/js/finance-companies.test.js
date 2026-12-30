@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { validateConfiguration } from "../../src/core/configuration.js";
 import { validateConfigurationShape } from "../../src/core/config-schema.js";
 import { includedFinanceCompanies, isFinanceCompany, scenarioBankIds, shortlistCompanies } from "../../src/core/finance-companies.js";
-import { FDOption } from "../../src/core/models.js";
+import { Account, FDOption, TransferFeeConfig } from "../../src/core/models.js";
 import { configurationForReport } from "../../src/core/simulation-modes.js";
 import { loadBankCatalogue, loadFDOptions } from "../../src/io/data-loader.js";
 import { parseCSV } from "../../src/io/csv.js";
@@ -151,17 +151,35 @@ test("the insurance warning counts interest that has not been paid out yet", () 
 test("the shortlist keeps the best product for every term, payout and minimum", () => {
   const option = (bank_id, period_str, annual_rate, min_amount) =>
     new FDOption({ label: [bank_id, period_str, annual_rate].join(" "), bank_id, period_str, annual_rate, min_amount });
-  const accounts = ["BANK", "A", "B", "C"].map(id => ({ id, bank_identity: id }));
+  const accounts = ["BANK", "A", "B", "C"].map(id => new Account({ id, bank_id: id, bank_key: id, label: id, balance: 0 }));
+  const fee_config = new TransferFeeConfig({ default_inter_bank_fee: 25 });
   const options = [
     option("BANK", "3m", 1, 5000),
     option("A", "3m", 10, 5000), option("B", "3m", 11, 50000), option("C", "3m", 9.5, 5000),
     option("B", "6m", 10, 5000), option("C", "6m", 10, 5000)
   ];
-  const short = shortlistCompanies({ accounts, options }, ["A", "B", "C"]);
+  const short = shortlistCompanies({ accounts, options, fee_config }, ["A", "B", "C"]);
   assert.deepEqual(short.options.map(item => item.label), ["BANK 3m 1", "A 3m 10", "B 3m 11", "B 6m 10"]);
   assert.deepEqual(short.accounts.map(account => account.id), ["BANK", "A", "B"]);
   const untouched = { accounts, options };
   assert.equal(shortlistCompanies(untouched, []), untouched);
+});
+
+test("the shortlist keeps a bank that is cheaper to leave, and never keeps an FD the account cannot open", () => {
+  const option = (bank_id, annual_rate, is_efd = false) =>
+    new FDOption({ label: bank_id + " " + annual_rate, bank_id, period_str: "2m", annual_rate, min_amount: 10000, is_efd });
+  const account = (id, supports_efd = true) => new Account({ id, bank_id: id, bank_key: id, label: id, balance: 0, supports_efd });
+  const labels = (accounts, options, fees = {}) => shortlistCompanies(
+    { accounts, options, fee_config: new TransferFeeConfig({ default_inter_bank_fee: 25, ...fees }) }, ["A", "B"]
+  ).options.map(item => item.label);
+
+  const banks = [account("BANK"), account("A"), account("B")], tied = [option("A", 7.75), option("B", 7.75)];
+  assert.deepEqual(labels(banks, tied), ["A 7.75"], "equal fees need only one");
+  assert.deepEqual(labels(banks, tied, { bank_fees: { A: [0, 30] } }), ["A 7.75", "B 7.75"]);
+  assert.deepEqual(labels(banks, tied, { custom_fees: { [JSON.stringify(["BANK", "B"])]: 0 } }), ["A 7.75", "B 7.75"]);
+
+  const standardOnly = [account("BANK", false), account("A", false), account("B", false)];
+  assert.deepEqual(labels(standardOnly, [option("A", 9, true), option("B", 8)]), ["B 8"]);
 });
 
 test("finance company settings are checked", async () => {

@@ -79,4 +79,4 @@ Two minimums mean the higher one applies to deposits that pay monthly interest. 
 
 ## How plans stay fast
 
-With every company on, a plan has more than 700 extra products to choose from. The fast strategies skip a product when another company offers the same term and payout at the same or a better rate, with the same or a lower minimum. The limit used to judge a plan, and the exact search, still use every product.
+With every company on, a plan has more than 700 extra products to choose from. The fast strategies skip a product when another company with the same transfer fees offers the same term and payout at the same or a better rate, with the same or a lower minimum. The limit used to judge a plan, and the exact search, still use every product.
