@@ -558,10 +558,16 @@ test("the rates page filters, sorts and keeps the amount out of the address", as
   await expect(page.locator("#rates-count")).toHaveText("No FDs match");
   expect(errors).toEqual([]);
 
-  await page.setViewportSize({ width: 320, height: 740 });
   await page.reload();
   await expect(page.locator("#rates-body tr").first()).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  // Fonts differ between devices, so check with a wide one too.
+  for (const font of ["", "* { font-family: Verdana, 'DejaVu Sans', sans-serif !important; }"]) {
+    if (font) await page.addStyleTag({ content: font });
+    for (const width of [320, 375, 621, 851, 961, 1280]) {
+      await page.setViewportSize({ width, height: 740 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), "at " + width).toBeLessThanOrEqual(0);
+    }
+  }
 });
 
 test("the header never pushes the page sideways", async ({ page }) => {

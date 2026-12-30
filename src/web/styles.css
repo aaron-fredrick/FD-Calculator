@@ -500,7 +500,11 @@ body{background:var(--bg)}
 .rates-help summary{display:flex;align-items:center;min-height:44px;color:var(--blue);font-weight:700;cursor:pointer}
 @media(max-width:850px){
  .rates-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:960px){
  .rates .wide{display:none}
+ .rates thead th{white-space:normal}
+ .rates thead button{text-align:inherit}
  .card .rates .phone{display:block;margin-top:4px;line-height:1.6}
  .rates td:nth-child(4),.rates th:nth-child(4){padding-right:0}
 }
