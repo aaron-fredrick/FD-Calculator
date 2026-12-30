@@ -3,9 +3,11 @@ import {escapeHtml as esc} from "./escape-html.js";
 import {FDOption} from "../core/models.js";
 import {getDatasetFreshness} from "../core/catalogue-freshness.js";
 import {addPeriod,formatISODate} from "../core/dates.js";
-import {validateConfiguration,resolveDate} from "../core/configuration.js?v=finance-companies-1";
-import {validateConfigurationShape} from "../core/config-schema.js?v=finance-companies-1";
+import {validateConfiguration,resolveDate} from "../core/configuration.js?v=clearer-results-1";
+import {validateConfigurationShape} from "../core/config-schema.js?v=clearer-results-1";
 import {isFinanceCompany,scenarioBankIds} from "../core/finance-companies.js";
+import {catalogueMinimum} from "../core/catalogue-minimum.js";
+import {comparisonText,widerScenario} from "./bank-comparison.js";
 import {clearDraftParts,loadDraftParts,saveDraftParts} from "./draft-storage.js";
 import {SimulationWorkerRunner,simulationFingerprint,catalogueFingerprint,createWorkerPayload,rehydrateSimulationResult} from "./simulation-runner.js";
 import {importCashPlan,importDate,intervalChoices} from "./scenario-import.js";
@@ -16,7 +18,7 @@ import {planView} from "./plan-view.js";
 import {plainDate} from "../reporting/plan-summary.js";
 import {configurationForReport} from "../core/simulation-modes.js";
 const DATA_ROOT=new URL(import.meta.url).pathname.includes("/src/web/")?"../../data/":"../data/";
-const $=id=>document.getElementById(id),S={banks:{},excludedCompanies:new Set(),index:{},keys:{},cache:new Map(),lastSimulationKey:null,accounts:[],inflows:[],outflows:[],customFees:[],url:null,raw:null,workerRunner:new SimulationWorkerRunner(),activeRunId:0,submissionSequence:0,isPreparing:false,formEditedWhileRunning:false,computeStartedAt:null,computeTimer:null};
+const $=id=>document.getElementById(id),S={banks:{},excludedCompanies:new Set(),index:{},keys:{},cache:new Map(),lastSimulationKey:null,accounts:[],inflows:[],outflows:[],customFees:[],url:null,raw:null,workerRunner:new SimulationWorkerRunner(),comparisonRunner:new SimulationWorkerRunner(),activeRunId:0,submissionSequence:0,isPreparing:false,formEditedWhileRunning:false,computeStartedAt:null,computeTimer:null};
 const nextPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>resolve()));let fieldErrorSequence=0;
 function elapsedLabel(milliseconds){const total=Math.max(0,Math.floor(milliseconds/1000)),hours=Math.floor(total/3600),minutes=Math.floor((total%3600)/60),seconds=total%60;return hours?[hours,minutes,seconds].map(value=>String(value).padStart(2,"0")).join(":"):[minutes,seconds].map(value=>String(value).padStart(2,"0")).join(":")}
 function updateElapsedTimer(){if(S.computeStartedAt===null)return;const timer=$("simulation-elapsed");timer.textContent="Elapsed "+elapsedLabel(performance.now()-S.computeStartedAt)}
@@ -186,14 +188,13 @@ async function getOptions(ids) {
    if (!row) throw Error("No FD option index entry for "+bank);
    const rows=await csv(DATA_ROOT+"fd_options/"+row.options_file);
    const key=String(row.bank_key).toLowerCase();
-   const fallback=({commercial:25000,dfcc:10000})[key]??25000;
    const opts=[],rejected=[];
    for(let i=0;i<rows.length;i++) {
     const r=rows[i],label=String(r.name??"").trim();
     try {
      opts.push(new FDOption({
       label,period_str:r.period,annual_rate:Number(r.annual_rate),
-      min_amount:r.min_amount?Number(r.min_amount):fallback,
+      ...catalogueMinimum(r.min_amount),
       payout_type:r.payout_type||"cumulative",payout_period_str:r.payout_period||"",
       bank_key:key,bank_id:bank,is_efd:String(r.eFD).toLowerCase()==="true",
       customer_segment:r.customer_segment||"general",
@@ -247,6 +248,28 @@ function clearSavedDraft(event){
 }
 function download(blob,name){let u=URL.createObjectURL(blob),a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500)}
 function exportRaw(){download(new Blob([JSON.stringify(raw(),null,2)],{type:"application/json"}),"fd-cal-config.json")}
+/** Shown after the plan, so nobody waits for it. A newer run cancels it. */
+async function compareOtherBanks(raw,options,own,requestId){
+ const current=()=>requestId===S.activeRunId?$("bank-comparison"):null;
+ current().textContent="Checking what other banks would pay…";
+ let text={finding:"",next:""};
+ try{
+  const wider=await widerScenario(raw,{bankRegistry:S.banks,bankKeyById:S.keys,datasetIndex:S.index,options,loadOptions:getOptions,today:today()});
+  if(!current())return;
+  if(wider){
+   wider.config.bank_registry=S.banks;
+   const run=S.comparisonRunner.run(createWorkerPayload(wider.config),simulationFingerprint(wider.config));
+   text=comparisonText(own,rehydrateSimulationResult(await run.promise,FDOption),wider,raw);
+  }
+ }catch(error){
+  if(error?.name==="AbortError")return;
+  console.warn("[FD Cal] Other banks could not be compared:",error);
+  text={finding:"",next:"Other banks could not be compared this time."};
+ }
+ if(!current())return;
+ const finding=document.createElement("b");finding.textContent=text.finding;
+ current().replaceChildren(finding," "+text.next);
+}
 function results(r,c,html){
  if(S.url)URL.revokeObjectURL(S.url);
  S.url=URL.createObjectURL(new Blob([html],{type:"text/html"}));
@@ -426,6 +449,7 @@ $("start-date").addEventListener("change",()=>{if(simulationMode()!=="scoped")fo
     const fingerprint=simulationFingerprint(c);
     trackAnalyticsEvent("simulation_start");
     requestId=++S.activeRunId;
+    S.comparisonRunner.cancel("Superseded by a newer plan.");
     S.formEditedWhileRunning=false;$("simulation-edit-note").hidden=true;
     console.info("[FD Cal][main] Dispatching validated scenario to worker", {requestId,strategy:c.strategy,mode:c.simulation?.mode,accountCount:c.accounts?.length,optionCount:c.options?.length,fingerprintLength:fingerprint.length});
     const run=S.workerRunner.run(createWorkerPayload(c),fingerprint);
@@ -454,6 +478,7 @@ $("start-date").addEventListener("change",()=>{if(simulationMode()!=="scoped")fo
     const result=rehydrateSimulationResult(rawResult,FDOption);
     const reported=configurationForReport(c,result),html=generateHtmlReport(result,reported);
     results(result,reported,html);
+    compareOtherBanks(x,options,result,requestId);
     S.lastSimulationKey=fingerprint;
     status.textContent=run.reused
       ?"Completed result reused; no new computation was required."
@@ -482,7 +507,7 @@ $("start-date").addEventListener("change",()=>{if(simulationMode()!=="scoped")fo
   }
  };
  $("cancel-run").onclick=()=>{if(S.workerRunner.cancel("Cancelled by user."))$("simulation-status").textContent="Cancelling simulation…"};
- window.addEventListener("pagehide",()=>{S.workerRunner.cancel("Page is closing.");stopElapsedTimer()},{once:true});
+ window.addEventListener("pagehide",()=>{S.workerRunner.cancel("Page is closing.");S.comparisonRunner.cancel("Page is closing.");stopElapsedTimer()},{once:true});
  $("export-config").onclick=()=>{try{exportRaw()}catch(e){err(e.message)}};$("import-config").onclick=()=>$("config-file").click();$("config-file").onchange=async e=>{let f=e.target.files?.[0];if(!f)return;try{let x=validateConfigurationShape(JSON.parse(await f.text()));if((x.strategy??"absolute")==="absolute")throw Error("Absolute R is CLI-only. Select Greedy or Absolute R+ in the CLI configuration before importing into the browser.");const options=await getOptions(scenarioBankIds(x,S.banks,S.index));validateConfiguration(x,{bankRegistry:S.banks,bankKeyById:S.keys,options,today:today()});applyConfig(x);saveDraft()}catch(ex){showError(ex.message||String(ex),"Import failed: "+(ex.message||String(ex)))}e.target.value=""};
 }
 setupPrivacyControls();

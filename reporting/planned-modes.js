@@ -2,7 +2,7 @@
 export const percentage = value => value === null || value === undefined ? "N/A" : (value * 100).toFixed(2) + "%";
 
 export function goalConfidence(goal) {
-  if (goal.earliest_proven) return "No plan can reach the goal earlier with these rates and cash flows.";
+  if (goal.earliest_proven) return "No plan can reach the goal earlier with these accounts, rates and cash flows.";
   const limit = "No plan can reach it before " + goal.earliest_possible_date + ".";
   return goal.every_earlier_day_checked
     ? "Every earlier date was checked with the selected strategies and none reached the goal. " + limit
@@ -10,7 +10,7 @@ export function goalConfidence(goal) {
 }
 
 export function rangeConfidence(outcome) {
-  if (outcome.best_proven) return "No plan can end with more money with these rates and cash flows.";
+  if (outcome.best_proven) return "No plan can end with more money using these accounts, rates and cash flows.";
   const gap = outcome.gap.toLocaleString("en-US", { maximumFractionDigits: 0 });
   const share = outcome.gap / outcome.limit;
   return "No plan can end with more than LKR " + gap + " (" + (share < 0.0001 ? "less than 0.01%" : percentage(share)) + ") above this one.";
