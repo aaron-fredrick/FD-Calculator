@@ -178,6 +178,13 @@ test("the insurance warning counts savings at the same bank", async () => {
   assert.match(warning(second(bank), opened, event("2027-07-01", "a", 0)), /up to LKR 1,260,000\.00/);
   assert.equal(warning(second(other), opened, event("2027-07-01", "a", 0)), undefined);
 
+  // Savings that stay put for the whole plan count, even when nothing happens after the first day.
+  const idle = planSummary(
+    { bookings: [], timeline: { 1: [event("2027-01-01", "a", 1_200_000)] }, end_date: day("2028-01-01"), contributed_capital: 0, net_interest_after_ait: 0, total_outflows_paid: 0, outstanding_liabilities: 0, total_transfer_fees: 0 },
+    { start: day("2027-01-01"), accounts: [{ id: "a", bank_id: bank, balance: 1_200_000 }], bank_registry: registry }
+  );
+  assert.match(idle.notices.join(), /up to LKR 1,200,000\.00/);
+
   // The recorded balances agree with the finished simulation for every strategy.
   for (const strategy of ["gaml", "greedy", "gss"]) {
     const { result } = run(await validated(scenario({ strategy })));

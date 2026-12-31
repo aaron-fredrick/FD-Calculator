@@ -161,16 +161,16 @@ function dailySavings(timeline, accounts, last) {
 
 /**
  * The most one bank holds at any time: savings, deposits and interest earned so far.
- * Savings only change on event days and deposits only grow in between, so the moment before each event decides.
+ * Savings only change on event days and deposits only grow in between, so the moment before each event, and before the plan ends, decides.
  * Money collected on the last day is left out, because the plan is over by then.
  */
-function mostHeld(accountIds, bookings, days) {
+function mostHeld(accountIds, bookings, days, last) {
   const own = bookings.filter(booking => accountIds.has(booking.account_id));
-  const moments = [...new Set([...days.slice(1).map(day => day.date), ...own.flatMap(booking => booking.cash_flows.map(flow => dayOf(flow.date)))])].sort();
+  const moments = [...new Set([last, ...days.slice(1).map(day => day.date), ...own.flatMap(booking => booking.cash_flows.map(flow => dayOf(flow.date)))])].sort();
   let most = 0, index = 0;
   for (const date of moments) {
     while (index + 1 < days.length && days[index + 1].date < date) index++;
-    if (index === 0 && days[1]?.date === date) continue; // Opening balances are not part of the plan yet.
+    if (index === 0 && days[1]?.date === date) continue; // Money may leave on the first day, so its opening balance does not count.
     const savings = [...accountIds].reduce((sum, id) => sum + (days[index].savings.get(id) ?? 0), 0);
     most = Math.max(most, savings + own.reduce((sum, booking) => sum + valueBefore(date, booking), 0));
   }
@@ -178,7 +178,7 @@ function mostHeld(accountIds, bookings, days) {
 }
 
 /** What to know before following the plan: new accounts, unknown minimums and the insurance limit. */
-function planNotices(bookings, config, days) {
+function planNotices(bookings, config, days, last) {
   const registry = config.bank_registry ?? {};
   const held = new Map();
   for (const booking of bookings) {
@@ -196,7 +196,7 @@ function planNotices(bookings, config, days) {
 
   const accountsAt = new Map();
   for (const { id, bank_id } of config.accounts) if (registry[bank_id]) accountsAt.set(bank_id, new Set([...(accountsAt.get(bank_id) ?? []), id]));
-  const over = [...accountsAt].map(([bank, ids]) => ({ name: registry[bank].name, most: mostHeld(ids, bookings, days) }))
+  const over = [...accountsAt].map(([bank, ids]) => ({ name: registry[bank].name, most: mostHeld(ids, bookings, days, last) }))
     .filter(item => item.most > DEPOSIT_INSURANCE_LIMIT + EPS)
     .map(item => item.name + " (up to LKR " + amount(item.most) + ")");
   if (over.length) notices.push("Deposit insurance covers up to LKR " + DEPOSIT_INSURANCE_LIMIT.toLocaleString("en-LK") +
@@ -243,5 +243,5 @@ export function planSummary(result, config) {
     text: "Leave your money where it is",
     detail: "There is nothing to open or move until " + plainDate(steps[0].date) + "."
   }] });
-  return { headline: headline(result, config), scope: scope(config), notices: planNotices(planned, config, dailySavings(result.timeline, config.accounts, last)), deposits, steps };
+  return { headline: headline(result, config), scope: scope(config), notices: planNotices(planned, config, dailySavings(result.timeline, config.accounts, last), last), deposits, steps };
 }
