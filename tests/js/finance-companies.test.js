@@ -185,6 +185,17 @@ test("the insurance warning counts savings at the same bank", async () => {
   );
   assert.match(idle.notices.join(), /up to LKR 1,200,000\.00/);
 
+  // Plans that end on their first day: no time to deposit, or a goal that is already met.
+  const large = { accounts: { main: { bank_id: other, label: "Main", balance: 2_000_000 } } };
+  const oneDay = [
+    ...["gaml", "greedy", "gss"].map(strategy => ({ strategy, investment: { start_date: "2026-12-30", end_date: "2026-12-30" } })),
+    { investment: { start_date: "2026-12-30" }, simulation: { mode: "goal", goal: { metric: "account_balance", target: 1_500_000 } } }
+  ];
+  for (const extra of oneDay) {
+    const { result, reported } = run(await validated(scenario({ ...large, ...extra })));
+    assert.match(planSummary(result, reported).notices.join(), /up to LKR 2,000,000\.00/, JSON.stringify(extra));
+  }
+
   // The recorded balances agree with the finished simulation for every strategy.
   for (const strategy of ["gaml", "greedy", "gss"]) {
     const { result } = run(await validated(scenario({ strategy })));

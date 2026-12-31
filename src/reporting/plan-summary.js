@@ -162,19 +162,16 @@ function dailySavings(timeline, accounts, last) {
 /**
  * The most one bank holds at any time: savings, deposits and interest earned so far.
  * Savings only change on event days and deposits only grow in between, so the moment before each event, and before the plan ends, decides.
- * Money collected on the last day is left out, because the plan is over by then.
+ * Two moments are left out: the opening balance, because money may leave on the first day, and the money collected on the last day.
+ * A plan that ends on its first day has nothing in between, so what is left at the end of that day counts.
  */
-function mostHeld(accountIds, bookings, days, last) {
+function mostHeld(accountIds, bookings, days, start, last) {
+  const savingsOn = day => [...accountIds].reduce((sum, id) => sum + (day.savings.get(id) ?? 0), 0);
+  if (last <= start) return savingsOn(days.at(-1));
   const own = bookings.filter(booking => accountIds.has(booking.account_id));
-  const moments = [...new Set([last, ...days.slice(1).map(day => day.date), ...own.flatMap(booking => booking.cash_flows.map(flow => dayOf(flow.date)))])].sort();
-  let most = 0, index = 0;
-  for (const date of moments) {
-    while (index + 1 < days.length && days[index + 1].date < date) index++;
-    if (index === 0 && days[1]?.date === date) continue; // Money may leave on the first day, so its opening balance does not count.
-    const savings = [...accountIds].reduce((sum, id) => sum + (days[index].savings.get(id) ?? 0), 0);
-    most = Math.max(most, savings + own.reduce((sum, booking) => sum + valueBefore(date, booking), 0));
-  }
-  return most;
+  const moments = new Set([last, ...days.map(day => day.date), ...own.flatMap(booking => booking.cash_flows.map(flow => dayOf(flow.date)))]);
+  return Math.max(...[...moments].filter(date => date > start).map(date =>
+    savingsOn(days.findLast(day => day.date < date)) + own.reduce((sum, booking) => sum + valueBefore(date, booking), 0)));
 }
 
 /** What to know before following the plan: new accounts, unknown minimums and the insurance limit. */
@@ -196,7 +193,7 @@ function planNotices(bookings, config, days, last) {
 
   const accountsAt = new Map();
   for (const { id, bank_id } of config.accounts) if (registry[bank_id]) accountsAt.set(bank_id, new Set([...(accountsAt.get(bank_id) ?? []), id]));
-  const over = [...accountsAt].map(([bank, ids]) => ({ name: registry[bank].name, most: mostHeld(ids, bookings, days, last) }))
+  const over = [...accountsAt].map(([bank, ids]) => ({ name: registry[bank].name, most: mostHeld(ids, bookings, days, dayOf(config.start), last) }))
     .filter(item => item.most > DEPOSIT_INSURANCE_LIMIT + EPS)
     .map(item => item.name + " (up to LKR " + amount(item.most) + ")");
   if (over.length) notices.push("Deposit insurance covers up to LKR " + DEPOSIT_INSURANCE_LIMIT.toLocaleString("en-LK") +
