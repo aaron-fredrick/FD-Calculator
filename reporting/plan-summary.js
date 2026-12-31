@@ -129,16 +129,18 @@ function scope(config) {
   return "This plan compares FDs at " + shortList(own) + companies + (own.length + added.size === 1 ? " only." : ".");
 }
 
-/** What a deposit is worth just before money is paid on `date`: principal plus the interest earned since the last payout. */
+/** What a deposit is worth just before money is paid on `date`: principal still held plus the interest earned since the last payout. */
 function valueBefore(date, booking) {
   let previous = dayOf(booking.start);
   if (date <= previous) return 0;
+  const last = booking.cash_flows.length - 1;
+  let held = booking.principal;
   for (const [index, flow] of booking.cash_flows.entries()) {
     const paid = dayOf(flow.date);
-    if (date <= paid) {
-      const interest = flow.amount - (index === booking.cash_flows.length - 1 ? booking.principal : 0);
-      return booking.principal + interest * daysApart(previous, date) / daysApart(previous, paid);
-    }
+    // Installments return an equal share of the principal each time; other FDs return it all at the end.
+    const returned = booking.option.payout_type === INSTALLMENT ? booking.principal / (last + 1) : index === last ? booking.principal : 0;
+    if (date <= paid) return held + (flow.amount - returned) * daysApart(previous, date) / daysApart(previous, paid);
+    held -= returned;
     previous = paid;
   }
   return 0;
