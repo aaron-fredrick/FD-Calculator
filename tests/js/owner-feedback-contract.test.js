@@ -17,8 +17,8 @@ test("Sri Lankan AIT assumption has a stable source-backed version", () => {
 test("browser UI cites the AIT rules and explains who can stop the deduction", async () => {
   const html = await read("../../src/web/index.html");
   assert.match(html, /Deduct 10% tax \(AIT\) from interest/);
-  assert.match(html, /SEC_2025_E_03_e\.pdf/);
-  assert.match(html, /LKR 1,800,000 a year or less.*self-declaration for every tax year/);
+  assert.match(html, /SEC_2026_E_01_E\.pdf/);
+  assert.match(html, /LKR 1,800,000 a year or less, you can stop it with a self-declaration/);
 });
 
 test("privacy and terms pages provide a private contact route", async () => {

@@ -335,7 +335,7 @@ test("finance companies are off by default, can be chosen, and are remembered", 
 
   await include.check();
   await expect(page.locator("#finance-company-count")).toHaveText("28 of 28 selected");
-  await page.locator(".company-choice summary").click();
+  await page.locator("#finance-company-choice .disclosure summary").click();
   await expect(page.locator("#finance-company-list input:checked")).toHaveCount(28);
   await expect(page.locator("#finance-company-list input:disabled")).toHaveCount(2);
   await page.locator("#clear-all-companies").click();
@@ -535,7 +535,7 @@ test("the rates page filters, sorts and keeps the amount out of the address", as
   page.on("pageerror", error => errors.push(error.message));
   await page.goto("/web/");
   await page.locator("#privacy-reject").click();
-  await page.locator(".topbar").getByRole("link", { name: "Compare rates" }).click();
+  await page.locator(".topbar").getByRole("link", { name: "Rates" }).click();
   await expect(page.locator("#rates-count")).toContainText(/Best FD from each of \d+ places/);
   const returns = () => page.locator("#rates-body td:nth-child(4)").allInnerTexts().then(list => list.map(parseFloat));
   const best = await returns();
@@ -570,10 +570,65 @@ test("the rates page filters, sorts and keeps the amount out of the address", as
   }
 });
 
-test("the header never pushes the page sideways", async ({ page }) => {
+test("the common questions page links to every answer and fits every screen", async ({ page }) => {
   await page.goto("/web/");
-  for (const width of [1200, 1000, 860, 700, 621]) {
+  await page.locator("#privacy-reject").click();
+  await page.locator(".intro").getByRole("link", { name: "Read common questions" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Common questions");
+  const questions = await page.locator(".questions-jump li a").evaluateAll(links => links.map(link => [link.hash.slice(1), link.textContent]));
+  expect(questions).toEqual(await page.locator("article").evaluateAll(list => list.map(item => [item.id, item.querySelector("h3").textContent])));
+
+  // The sticky header must not cover what a visitor jumps to. Phones and tablets link to topics only.
+  for (const [width, name, target] of [
+    [320, "Choosing an FD", "#choosing-questions h2"], [621, "Choosing an FD", "#choosing-questions h2"],
+    [961, "Can I take my money out early?", "#early h3"], [1280, "Can I take my money out early?", "#early h3"],
+  ]) {
     await page.setViewportSize({ width, height: 740 });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), "at " + width).toBeLessThanOrEqual(0);
+    await page.locator(".questions-jump").getByRole("link", { name }).click();
+    await expect.poll(() => page.evaluate(selector => {
+      const top = document.querySelector(selector).getBoundingClientRect().top;
+      return top >= document.querySelector(".topbar").getBoundingClientRect().bottom && top < innerHeight / 2;
+    }, target), "at " + width).toBe(true);
   }
+  for (const font of ["", "* { font-family: Verdana, 'DejaVu Sans', sans-serif !important; }"]) {
+    if (font) await page.addStyleTag({ content: font });
+    for (const width of [320, 375, 621, 961, 1280]) {
+      await page.setViewportSize({ width, height: 740 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), "at " + width).toBeLessThanOrEqual(0);
+    }
+  }
+  await page.getByRole("link", { name: "See monthly FDs" }).click();
+  await expect(page.getByLabel("Interest paid")).toHaveValue("monthly");
+});
+
+test("every page has the same header, which fits every screen", async ({ page }) => {
+  const pages = [["", "Planner"], ["rates.html", "Rates"], ["questions.html", "Questions"], ["privacy.html", null], ["terms.html", null]];
+  for (const [path, current] of pages) {
+    await page.goto("/web/" + path);
+    const nav = page.getByRole("navigation", { name: "Main" });
+    await expect(nav.getByRole("link")).toHaveText(["Planner", "Rates", "Questions", "Docs"]);
+    await expect(nav.locator("[aria-current=page]")).toHaveText(current ? [current] : []);
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+    await expect(page.getByRole("link", { name: "Skip to content" })).toBeInViewport();
+    for (const font of ["", "* { font-family: Verdana, 'DejaVu Sans', sans-serif !important; }"]) {
+      if (font) await page.addStyleTag({ content: font });
+      for (const width of [1280, 1000, 860, 621, 375, 320]) {
+        await page.setViewportSize({ width, height: 740 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path + " at " + width).toBeLessThanOrEqual(0);
+      }
+    }
+  }
+});
+
+test("search limits stay folded, and open when one of them is wrong", async ({ page }) => {
+  await page.goto("/web/");
+  await expect(page.locator("#catalog-status")).toContainText("loaded");
+  await expect(page.locator("#beam-width")).toBeHidden();
+  await page.getByText("Search limits", { exact: true }).click();
+  await page.locator("#beam-width").fill("0");
+  await page.getByText("Search limits", { exact: true }).click();
+  await expect(page.locator("#beam-width")).toBeHidden();
+  await page.locator("#run").click();
+  await expect(page.locator("#beam-width")).toBeFocused();
 });

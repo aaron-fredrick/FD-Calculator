@@ -27,6 +27,7 @@ for url in (
     "https://aaron-fredrick.github.io/FD-Calculator/",
     "https://aaron-fredrick.github.io/FD-Calculator/web/",
     "https://aaron-fredrick.github.io/FD-Calculator/web/rates.html",
+    "https://aaron-fredrick.github.io/FD-Calculator/web/questions.html",
     "https://aaron-fredrick.github.io/FD-Calculator/web/privacy.html",
     "https://aaron-fredrick.github.io/FD-Calculator/web/terms.html",
 ):

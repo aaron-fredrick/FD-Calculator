@@ -58,7 +58,7 @@ The report may contain account labels, opening balances, selected deposits and a
 
 ## Tax on interest
 
-Banks and finance companies deduct 10% Advance Income Tax (AIT) from interest. If you are resident in Sri Lanka and your income from all sources is LKR 1,800,000 a year or less, you can give each one a self-declaration so that nothing is deducted. It lasts for one tax year, from 1 April to 31 March, and each joint holder needs their own. Use the [2026/27 form](https://www.ird.gov.lk/en/Downloads/Forms_WHT_AIT/ISD_WHT_02_2026_E.pdf) and read the [Inland Revenue rules](https://www.ird.gov.lk/en/publications/Circulars_Circulars/SEC_2025_E_03_e.pdf) first.
+Banks and finance companies deduct 10% Advance Income Tax (AIT) from interest. If you are resident in Sri Lanka and your income from all sources is LKR 1,800,000 a year or less, you can give each one a self-declaration so that nothing is deducted. It stays valid in later tax years until you tell the bank your income has gone above the limit, or the law changes. Each joint holder needs their own. Use the [self-declaration form](https://www.ird.gov.lk/en/Downloads/Forms_WHT_AIT/ISD_WHT_02_2026_E.pdf) and read the [Inland Revenue rules](https://www.ird.gov.lk/en/publications/Circulars_Circulars/SEC_2026_E_01_E.pdf) first. [Common questions](https://aaron-fredrick.github.io/FD-Calculator/web/questions.html) explains more, including refunds, joint FDs and children's FDs.
 
 If your declarations are accepted, untick **Deduct 10% tax (AIT) from interest**. FD Cal applies one choice to the whole plan, so it cannot mix accounts with and without tax.
 
