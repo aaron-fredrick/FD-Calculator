@@ -38,7 +38,7 @@ test("documentation analytics is consent-gated and shared across every VitePress
 
 test("small web notices and metric blocks do not render as nested cards", () => {
   const css = read("src/web/styles.css");
-  assert.match(css, /\.hint,[\s\S]*?\.catalog-status-mobile\s*\{\s*border: 0/);
+  assert.match(css, /\.hint,[\s\S]*?\.legal-callout\s*\{\s*border: 0/);
   assert.match(css, /\.legal-page \.legal-callout/);
 });
 

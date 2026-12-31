@@ -65,11 +65,12 @@ for (const [path, canonical] of [
   [join(root, "web/privacy.html"), origin + "/web/privacy.html"],
   [join(root, "web/terms.html"), origin + "/web/terms.html"],
   [join(root, "web/rates.html"), origin + "/web/rates.html"],
+  [join(root, "web/questions.html"), origin + "/web/questions.html"],
 ]) {
   let html = readFileSync(path, "utf8");
   html = html.replace(/<meta name="robots" content="[^"]*">/i, '<meta name="robots" content="noindex,nofollow">');
   html = html.replace(/<link rel="canonical" href="[^"]*">/i, '<link rel="canonical" href="' + canonical + '">');
-  if (["index.html", "rates.html"].some(name => path === join(root, "web", name))) {
+  if (["index.html", "rates.html", "questions.html"].some(name => path === join(root, "web", name))) {
     if (path.endsWith("index.html")) html = html.replaceAll(origin + "/web/", origin + "/dev/web/");
     html = html.replace("<body>", '<body><div class="dev-preview-banner" role="status">DEV PREVIEW · Not production</div>');
     html = html.replace("</head>", '<style>.dev-preview-banner{position:sticky;top:0;z-index:10000;padding:7px 14px;text-align:center;background:#7c2d12;color:#fff;font:600 12px/1.4 system-ui;letter-spacing:.04em}</style></head>');
@@ -81,4 +82,5 @@ fi
 
 test -s "$output_dir/web/index.html"
 test -s "$output_dir/web/rates.html"
+test -s "$output_dir/web/questions.html"
 test -s "$output_dir/index.html"
