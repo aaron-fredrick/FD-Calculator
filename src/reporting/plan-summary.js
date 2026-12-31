@@ -129,21 +129,25 @@ function scope(config) {
   return "This plan compares FDs at " + shortList(own) + companies + (own.length + added.size === 1 ? " only." : ".");
 }
 
-/** What a deposit is worth just before money is paid on `date`: principal still held plus the interest earned since the last payout. */
-function valueBefore(date, booking) {
-  let previous = dayOf(booking.start);
-  if (date <= previous) return 0;
+/** A deposit as periods between payouts. Each holds the principal still there and the interest it earns by the payout. */
+function periodsOf(booking) {
   const last = booking.cash_flows.length - 1;
-  let held = booking.principal;
-  for (const [index, flow] of booking.cash_flows.entries()) {
-    const paid = dayOf(flow.date);
+  let from = dayOf(booking.start), held = booking.principal;
+  return booking.cash_flows.map((flow, index) => {
     // Installments return an equal share of the principal each time; other FDs return it all at the end.
     const returned = booking.option.payout_type === INSTALLMENT ? booking.principal / (last + 1) : index === last ? booking.principal : 0;
-    if (date <= paid) return held + (flow.amount - returned) * daysApart(previous, date) / daysApart(previous, paid);
+    const period = { from, to: dayOf(flow.date), held, interest: flow.amount - returned };
     held -= returned;
-    previous = paid;
-  }
-  return 0;
+    from = period.to;
+    return period;
+  });
+}
+
+/** What a deposit is worth just before money is paid on `date`: principal still held plus the interest earned since the last payout. */
+function valueBefore(date, periods) {
+  if (date <= periods[0].from || date > periods.at(-1).to) return 0;
+  const { from, to, held, interest } = periods.find(period => date <= period.to);
+  return held + interest * daysApart(from, date) / daysApart(from, to);
 }
 
 /** Savings in every account at the end of each day something happens, starting from the opening balances. */
@@ -168,10 +172,15 @@ function dailySavings(timeline, accounts, last) {
 function mostHeld(accountIds, bookings, days, start, last) {
   const savingsOn = day => [...accountIds].reduce((sum, id) => sum + (day.savings.get(id) ?? 0), 0);
   if (last <= start) return savingsOn(days.at(-1));
-  const own = bookings.filter(booking => accountIds.has(booking.account_id));
-  const moments = new Set([last, ...days.map(day => day.date), ...own.flatMap(booking => booking.cash_flows.map(flow => dayOf(flow.date)))]);
-  return Math.max(...[...moments].filter(date => date > start).map(date =>
-    savingsOn(days.findLast(day => day.date < date)) + own.reduce((sum, booking) => sum + valueBefore(date, booking), 0)));
+  const own = bookings.filter(booking => accountIds.has(booking.account_id)).map(periodsOf);
+  const moments = [...new Set([last, ...days.map(day => day.date), ...own.flatMap(periods => periods.map(period => period.to))])]
+    .filter(date => date > start).sort();
+  let most = 0, index = 0;
+  for (const date of moments) {
+    while (days[index + 1]?.date < date) index++;
+    most = Math.max(most, savingsOn(days[index]) + own.reduce((sum, periods) => sum + valueBefore(date, periods), 0));
+  }
+  return most;
 }
 
 /** What to know before following the plan: new accounts, unknown minimums and the insurance limit. */
