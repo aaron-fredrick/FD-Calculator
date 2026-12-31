@@ -38,17 +38,23 @@ function requireRevision(revision) {
   }
 }
 
+// The same dates are checked at every step of a run, so valid ones are remembered.
+const knownDates = new Set();
+
 function requireISODate(value, name) {
   const date = String(value ?? "");
+  if (knownDates.has(date)) return date;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) ||
       new Date(date + "T00:00:00Z").toISOString().slice(0, 10) !== date) {
     throw new RangeError(name + " must be a valid YYYY-MM-DD date.");
   }
+  knownDates.add(date);
   return date;
 }
 
 export function createPlanningView({
-  revision, date, end_date, accounts, pending_outflows = [], scheduled_dates = []
+  revision, date, end_date, accounts, pending_outflows = [], scheduled_dates = [],
+  scheduled_credits = []
 }) {
   requireRevision(revision);
   date = requireISODate(date, "Planning view date");
@@ -66,7 +72,7 @@ export function createPlanningView({
     return {
       id, bank_id: String(account.bank_id ?? ""), bank_key: String(account.bank_key ?? ""),
       label: String(account.label ?? ""), balance: account.balance,
-      supports_efd: Boolean(account.supports_efd)
+      supports_efd: Boolean(account.supports_efd), efd_only: Boolean(account.efd_only)
     };
   });
   if (!Array.isArray(pending_outflows)) throw new TypeError("Planning view pending_outflows must be an array.");
@@ -84,11 +90,20 @@ export function createPlanningView({
   });
   if (!Array.isArray(scheduled_dates)) throw new TypeError("Planning view scheduled_dates must be an array.");
   const dates = scheduled_dates.map(value => requireISODate(value, "Scheduled event date"));
+  if (!Array.isArray(scheduled_credits)) throw new TypeError("Planning view scheduled_credits must be an array.");
+  const creditViews = scheduled_credits.map(item => {
+    const account_id = String(item.account_id ?? "");
+    const amount = Number(item.amount);
+    if (!ids.has(account_id)) throw new RangeError("Scheduled credit targets unknown account " + account_id + ".");
+    if (!Number.isFinite(amount) || amount < 0) throw new RangeError("Scheduled credit amount must be finite and non-negative.");
+    return { date: requireISODate(item.date, "Scheduled credit date"), account_id, amount };
+  }).sort((a, b) => a.date.localeCompare(b.date));
   return freezeValue({
     revision, date, end_date,
     accounts: accountViews,
     pending_outflows: pendingViews,
-    scheduled_dates: [...new Set(dates)].sort()
+    scheduled_dates: [...new Set(dates)].sort(),
+    scheduled_credits: creditViews
   });
 }
 
@@ -176,7 +191,7 @@ export class SimulationState {
       this.#accounts.set(id, {
         id, bank_id: String(account.bank_id ?? ""), bank_key: String(account.bank_key ?? ""),
         label: String(account.label ?? ""), balance: account.balance,
-        supports_efd: Boolean(account.supports_efd)
+        supports_efd: Boolean(account.supports_efd), efd_only: Boolean(account.efd_only)
       });
     }
   }
@@ -187,10 +202,10 @@ export class SimulationState {
     return [...this.#accounts.values()].map(account => ({ ...account }));
   }
 
-  planningView({ date, end_date, pending_outflows = [], scheduled_dates = [] }) {
+  planningView({ date, end_date, pending_outflows = [], scheduled_dates = [], scheduled_credits = [] }) {
     return createPlanningView({
       revision: this.#revision, date, end_date,
-      accounts: [...this.#accounts.values()], pending_outflows, scheduled_dates
+      accounts: [...this.#accounts.values()], pending_outflows, scheduled_dates, scheduled_credits
     });
   }
 

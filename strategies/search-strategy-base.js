@@ -1,8 +1,9 @@
-import { Account, TransferFeeConfig } from "../core/models.js";
-import { normalizeInflowSchedule } from "../core/events.js";
+import { Account, INSTALLMENT, TransferFeeConfig } from "../core/models.js";
+import { EventType, normalizeInflowSchedule } from "../core/events.js";
 import { formatISODate, parseISODate, daysBetween } from "../core/dates.js";
 import { processOutflows, validateOutflowSchedule } from "../core/cashflows.js";
 import { GreedyStrategy } from "./greedy.js";
+import { GSSStrategy } from "./gss.js";
 import { SimulationEngine } from "../core/simulation.js";
 import { BalanceProvenance } from "../core/balance-provenance.js";
 import {
@@ -23,6 +24,7 @@ const SEARCH_CACHE_LIMIT = 10000;
 const SEARCH_STATE_MEMO_LIMIT = 50000;
 const SEARCH_EXPANSION_CACHE_LIMIT = 4096;
 const SEARCH_BUDGET_CHECKPOINT_INTERVAL = 500;
+const defaultMonotonicNow = () => globalThis.performance?.now?.() ?? Date.now();
 const STATE_KEY_CACHE = new WeakMap();
 
 function cachedValue(cache, key, compute, stats) {
@@ -49,7 +51,7 @@ function getEligibleOptions(context, { account, amount, investmentDate, simulati
   const endDate = simulationEndDate instanceof Date ? formatISODate(simulationEndDate) : String(simulationEndDate);
   const key = JSON.stringify([
     account.id, account.bank_id, account.bank_key, account.bank_identity,
-    Boolean(account.supports_efd), round2(amount), date, endDate
+    Boolean(account.supports_efd), Boolean(account.efd_only), round2(amount), date, endDate
   ]);
   return cachedValue(
     context.eligibleOptionsCache, key,
@@ -258,6 +260,28 @@ export function createPathReplayStrategy(path, engineContext, runtimeSettings = 
         }
       };
     }
+  };
+}
+
+/**
+ * GSS plan executed with another strategy's runtime settings, so its replayed
+ * result is exactly what the caller would produce by adopting the plan.
+ */
+function createGssPlanStrategy(runtimeSettings) {
+  return {
+    name: runtimeSettings.name,
+    compound: runtimeSettings.compound,
+    actual_leap_year: runtimeSettings.actual_leap_year,
+    ait_enabled: runtimeSettings.ait_enabled,
+    ait_rate: runtimeSettings.ait_rate,
+    outflow_account_tiebreak: runtimeSettings.outflow_account_tiebreak,
+    outflow_due_date_sort: runtimeSettings.outflow_due_date_sort,
+    round_balances: runtimeSettings.round_balances,
+    opening_trigger_always: runtimeSettings.opening_trigger_always,
+    createSession: context => new GSSStrategy({
+      compound: runtimeSettings.compound, actual_leap_year: runtimeSettings.actual_leap_year,
+      ait_enabled: runtimeSettings.ait_enabled, ait_rate: runtimeSettings.ait_rate
+    }).createSession(context)
   };
 }
 
@@ -575,10 +599,16 @@ function scopedObjective(result, context) {
     calculateFinalSweepFees(result.accounts, context.consolidationId, context.feeConfig) - liabilities;
 }
 
-function resultOperationCount(result) {
+/**
+ * Operations a plan performs. Cash still idle on the closing date is only a
+ * ledger record, because no decision can be made that day, so it is excluded.
+ */
+function resultOperationCount(result, context) {
   const events = Object.values(result.timeline ?? {}).flat();
-  const transferEvents = events.filter(event => event.type === "transfer").length;
-  const carryForwardEvents = events.filter(event => event.type === "carry_forward").length;
+  const transferEvents = events.filter(event => event.event_type === EventType.TRANSFER).length;
+  const carryForwardEvents = events.filter(event =>
+    event.event_type === EventType.CARRY_FORWARD && formatISODate(event.on_date) !== context.end
+  ).length;
   // The runtime records both sides of each transfer as separate ledger events.
   const transfers = Math.floor(transferEvents / 2);
   return (result.bookings?.length ?? 0) + transfers + carryForwardEvents;
@@ -605,8 +635,8 @@ export function compareScopedResults(candidate, baseline, context) {
   if (candidateOutstanding < baselineOutstanding - EPS) return 1;
   if (candidateOutstanding > baselineOutstanding + EPS) return -1;
 
-  const candidateOperations = resultOperationCount(candidate);
-  const baselineOperations = resultOperationCount(baseline);
+  const candidateOperations = resultOperationCount(candidate, context);
+  const baselineOperations = resultOperationCount(baseline, context);
   return candidateOperations < baselineOperations ? 1 : candidateOperations > baselineOperations ? -1 : 0;
 }
 
@@ -626,18 +656,54 @@ function terminalValue(state, context) {
   return (balances.get(targetId) || 0) + state.paid - liabilities;
 }
 
-function makeUpperBound(state, context, exponential = false) {
-  const key = JSON.stringify([stateKey(state), Boolean(exponential)]);
-  return cachedValue(context.upperBoundCache, key,
-    () => calculateUpperBound(state, context, exponential),
+function makeUpperBound(state, context) {
+  return cachedValue(context.upperBoundCache, stateKey(state),
+    () => calculateUpperBound(state, context),
     context.cacheStats.upperBound);
 }
 
-function calculateUpperBound(state, context, exponential = false) {
+/**
+ * Fastest continuous growth rate any FD can achieve. Cumulative and periodic
+ * products cannot beat their annual rate. Installment products can: they return
+ * principal early while interest stays based on the full principal, so their
+ * rate is solved from the actual cash flows for every distinct start date in
+ * the horizon (the calendar repeats after four years).
+ */
+export function maximumGrowthRate(options, startDate, endDate, compound = false, actualLeapYear = true) {
+  let maximum = Math.max(0, ...options.map(option => option.annual_rate)) / 100;
+  const startDays = Math.min(1461, daysBetween(startDate, endDate));
+  for (const option of options) {
+    if (option.payout_type !== INSTALLMENT) continue;
+    for (let offset = 0; offset < startDays; offset++) {
+      const date = new Date(startDate.getTime() + offset * 86_400_000);
+      if (!option.fitsBefore(date, endDate)) break;
+      const flows = option.generateCashFlows(1, date, compound, actualLeapYear)
+        .map(flow => ({ amount: flow.amount, years: daysBetween(date, flow.date) / 365 }));
+      const presentValue = rate => sum(flows.map(flow => flow.amount * Math.exp(-rate * flow.years)));
+      if (presentValue(maximum) <= 1) continue;
+      let low = maximum, high = Math.max(1, maximum * 2);
+      while (presentValue(high) > 1) high *= 2;
+      while (high - low > 1e-9) {
+        const middle = (low + high) / 2;
+        if (presentValue(middle) > 1) low = middle;
+        else high = middle;
+      }
+      maximum = high;
+    }
+  }
+  return maximum;
+}
+
+/**
+ * Optimistic terminal value: every rupee grows continuously at the fastest
+ * available rate, which covers any sequence of reinvestments. Outstanding
+ * obligations are not deducted because later cash may still settle them.
+ */
+function calculateUpperBound(state, context) {
   const rate = context.maxRate;
   const grow = (amount, fromDate) => {
     const years = Math.max(0, daysBetween(fromDate, context.endDate)) / 365;
-    return amount * (exponential ? Math.exp(rate * years) : 1 + rate * years);
+    return amount * Math.exp(rate * years);
   };
   let total = sum(state.balances.map(([, amount]) => grow(amount, state.date)));
   for (const [date, entries] of state.flows) {
@@ -649,7 +715,7 @@ function calculateUpperBound(state, context, exponential = false) {
     if (inflow.date > context.end) break;
     total += grow(inflow.amount, inflow.date);
   }
-  return total + state.paid - sum(state.obligations.map(item => Number(item[2])));
+  return total + state.paid;
 }
 
 function makePriority(state, context) {
@@ -660,7 +726,7 @@ function makePriority(state, context) {
 }
 
 function calculatePriority(state, context) {
-  const upper = makeUpperBound(state, context, true);
+  const upper = makeUpperBound(state, context);
   let estimate = state.paid - sum(state.obligations.map(item => Number(item[2])));
   const buckets = new Map();
   const add = (accountId, date, amount) => {
@@ -806,7 +872,7 @@ function createContext({ options, start, end, simulation, inflow_schedule, accou
   fee_config ||= new TransferFeeConfig();
   const accountMap = new Map(accounts.map(account => [account.id, new Account({
     id: account.id, bank_key: account.bank_key, bank_id: account.bank_id,
-    label: account.label, balance: account.balance, supports_efd: account.supports_efd
+    label: account.label, balance: account.balance, supports_efd: account.supports_efd, efd_only: account.efd_only
   })]));
   if (!accountMap.has(inflow_account_id)) throw new RangeError("inflow_account_id does not reference a configured account.");
   if (!accountMap.has(consolidation_account_id)) throw new RangeError("consolidation_account_id does not reference a configured account.");
@@ -820,8 +886,9 @@ function createContext({ options, start, end, simulation, inflow_schedule, accou
     optionsByAccount.set(id, fdOptionManager.getAccountOptions(account));
   }
   if ([...optionsByAccount.values()].some(list => list.length === 0)) throw new RangeError("Every account must have at least one compatible FD product.");
-  const fittingRates = effectiveOptions.filter(option => option.fitsBefore(startDate, endDate)).map(option => option.annual_rate);
-  const maxRate = fittingRates.length ? Math.max(0, ...fittingRates) / 100 : 0.11;
+  const fittingOptions = effectiveOptions.filter(option => option.fitsBefore(startDate, endDate));
+  const maxRate = fittingOptions.length
+    ? maximumGrowthRate(fittingOptions, startDate, endDate, strategy.compound, strategy.actual_leap_year) : 0.11;
   const totalCapital = sum(accounts.map(account => account.balance)) + sum(Object.values(inflows).flatMap(day => Object.values(day)));
   const inflowDates = Object.keys(inflows).sort(dateSort);
   const inflowDateTotals = inflowDates.map(date => ({
@@ -859,7 +926,7 @@ function expandState(rawState, context, settings, mode, counters, operationCount
     return { terminal: true, value, state, children: [] };
   }
   const goalMode = context.simulation?.mode === "goal";
-  const bound = makeUpperBound(state, context, mode === "gaml");
+  const bound = makeUpperBound(state, context);
   const stillSeekingBaselineTie = counters.bestValue <= counters.baselineValue + EPS;
   if (!goalMode && (stillSeekingBaselineTie
     ? bound < counters.bestValue - EPS
@@ -1150,9 +1217,12 @@ function updateScopedBest(value, state, node, counters) {
   counters.alternatives.length = Math.min(10, counters.alternatives.length);
 }
 
-function runAbsolute(initial, context, settings, counters, evaluateGoal = null, initialGoalScore = null) {
+function runAbsolute(initial, context, settings, counters, evaluateGoal = null, initialGoalScore = null, budget = null) {
   let bestNode = null, bestGoalScore = initialGoalScore, goalPrunedByAchievement = 0;
+  let budgetStopped = false, budgetStopReason = null;
+  const timeExpired = () => budget?.deadlineAt != null && budget.now() >= budget.deadlineAt;
   function visit(rawState, parentNode = null) {
+    if (timeExpired()) { budgetStopped = true; budgetStopReason = "time_limit"; return; }
     const path = evaluateGoal && parentNode ? nodePath(parentNode) : null;
     if (path && goalPathCanCredit(path, context.consolidationId)) {
       const score = evaluateGoal(path, null);
@@ -1169,6 +1239,7 @@ function runAbsolute(initial, context, settings, counters, evaluateGoal = null, 
     const expanded = expandState(
       rawState, context, settings, "absolute", counters, parentNode?.operation_count ?? 0
     );
+    if (timeExpired()) { budgetStopped = true; budgetStopReason = "time_limit"; }
     if (expanded.terminal) {
       if (evaluateGoal) {
         const score = evaluateGoal(path ?? nodePath(parentNode), expanded.value);
@@ -1179,28 +1250,30 @@ function runAbsolute(initial, context, settings, counters, evaluateGoal = null, 
       bestNode = counters.bestNode;
       return;
     }
+    if (budgetStopped) return;
     for (const child of expanded.children) {
       const node = child.action ? makeNode(parentNode, child.action, child.date, parentNode?.root_signature ? null : child.root_signature) : parentNode;
       visit(child.state, node);
     }
   }
   visit(initial, makeNode(null, null, context.start));
-  const optimalityProven = evaluateGoal
+  const optimalityProven = !budgetStopped && (evaluateGoal
     ? counters.localPruned === 0 && counters.boundPruned === 0 && counters.memoPruned === 0
-    : true;
-  return { bestNode, bestGoalScore, goalPrunedByAchievement, optimalityProven };
+    : true);
+  return { bestNode, bestGoalScore, goalPrunedByAchievement, budgetStopped, budgetStopReason, optimalityProven };
 }
 
-function runGaml(initial, context, settings, counters, evaluateGoal = null, initialGoalScore = null) {
+function runGaml(initial, context, settings, counters, evaluateGoal = null, initialGoalScore = null, budget = null) {
   let bestNode = null, bestGoalScore = initialGoalScore, sequence = 0;
   let goalPrunedByAchievement = 0;
   const goalMode = context.simulation?.mode === "goal";
   let beam = [{
     state: initial, node: makeNode(null, null, context.start),
-    priority: goalMode ? makeGoalPriority(initial, context) : makeUpperBound(initial, context, true),
+    priority: goalMode ? makeGoalPriority(initial, context) : makeUpperBound(initial, context),
     sequence: sequence++
   }];
-  let budgetStopped = false, beamPruned = 0, beamDuplicatePruned = 0, rootPeak = 0;
+  let budgetStopped = false, budgetStopReason = null, beamPruned = 0, beamDuplicatePruned = 0, rootPeak = 0;
+  const timeExpired = () => budget?.deadlineAt != null && budget.now() >= budget.deadlineAt;
   let budgetFrontier = [];
   const budgetFrontierCheckpoints = [];
   const candidateKey = candidate => goalMode
@@ -1274,6 +1347,13 @@ function runGaml(initial, context, settings, counters, evaluateGoal = null, init
       }
       if (settings.maxDecisions != null && counters.expanded >= settings.maxDecisions) {
         budgetStopped = true;
+        budgetStopReason = "expanded_state_limit";
+        candidates.push(...beam.slice(beamIndex));
+        break;
+      }
+      if (timeExpired()) {
+        budgetStopped = true;
+        budgetStopReason = "time_limit";
         candidates.push(...beam.slice(beamIndex));
         break;
       }
@@ -1289,7 +1369,19 @@ function runGaml(initial, context, settings, counters, evaluateGoal = null, init
           updateScopedBest(expanded.value, expanded.state, entry.node, counters);
           bestNode = counters.bestNode;
         }
-        if (!goalMode && settings.maxDecisions != null && counters.expanded % SEARCH_BUDGET_CHECKPOINT_INTERVAL === 0) {
+        if (timeExpired()) {
+          budgetStopped = true;
+          budgetStopReason = "time_limit";
+          candidates.push(...beam.slice(beamIndex + 1));
+          break;
+        }
+        if (timeExpired()) {
+        budgetStopped = true;
+        budgetStopReason = "time_limit";
+        candidates.push(...beam.slice(beamIndex + 1));
+        break;
+      }
+      if (!goalMode && settings.maxDecisions != null && counters.expanded % SEARCH_BUDGET_CHECKPOINT_INTERVAL === 0) {
           const checkpoint = selectBeam(candidates, rootBest, beam.slice(beamIndex + 1));
           rootPeak = Math.max(rootPeak, checkpoint.diversitySize);
           budgetFrontierCheckpoints.push([...checkpoint.selected]
@@ -1333,7 +1425,7 @@ function runGaml(initial, context, settings, counters, evaluateGoal = null, init
     }
   }
   return {
-    bestNode, bestGoalScore, beamPruned, beamDuplicatePruned, rootPeak, budgetStopped, budgetFrontier,
+    bestNode, bestGoalScore, beamPruned, beamDuplicatePruned, rootPeak, budgetStopped, budgetStopReason, budgetFrontier,
     budgetFrontierCheckpoints, goalPrunedByAchievement,
     optimalityProven: !budgetStopped && (settings.maxDecisions == null || counters.expanded < settings.maxDecisions) && beamPruned === 0 && counters.localPruned === 0
   };
@@ -1350,9 +1442,12 @@ export class SearchStrategyBase {
     this.effective_ait_rate = ait_enabled ? ait_rate : 0;
     this.outflow_account_tiebreak = true;
     this.max_decisions = settings.max_decisions ?? settings.state_cap ?? null;
+    this.time_limit_ms = settings.time_limit_ms ?? 0;
+    this.clock = typeof settings.clock === "function" ? settings.clock : defaultMonotonicNow;
     this.max_local_branches = settings.max_local_branches === undefined ? 128 : settings.max_local_branches;
     this.beam_width = settings.beam_width === undefined ? 256 : settings.beam_width;
     if (this.max_decisions != null && (!Number.isInteger(this.max_decisions) || this.max_decisions < 1)) throw new RangeError("max_decisions must be at least 1.");
+    if (!Number.isInteger(this.time_limit_ms) || this.time_limit_ms < 0) throw new RangeError("time_limit_ms must be a non-negative integer.");
     if (this.max_local_branches != null && (!Number.isInteger(this.max_local_branches) || this.max_local_branches < 1)) throw new RangeError("max_local_branches must be at least 1 or null.");
     if (!Number.isInteger(this.beam_width) || this.beam_width < 1) throw new RangeError("beam_width must be at least 1.");
   }
@@ -1371,7 +1466,9 @@ export class SearchStrategyBase {
       compound: this.compound, actual_leap_year: this.actual_leap_year,
       ait_enabled: this.ait_enabled, ait_rate: this.ait_rate
     });
+    const planningStartedAt = this.clock();
     const greedy = new SimulationEngine().runUnfinalized(greedyStrategy, input);
+    const greedyElapsed = this.clock() - planningStartedAt;
     const liabilities = sum(greedy.outstanding_outflows.map(item => Number(item.remaining || 0)));
     const greedyObjective = greedy.valid
       ? greedy.final_value - calculateFinalSweepFees(greedy.accounts, context.consolidationId, context.feeConfig) - liabilities
@@ -1416,7 +1513,7 @@ export class SearchStrategyBase {
       expanded: 0, leaves: 0, boundPruned: 0, memoPruned: 0, localPruned: 0,
       bestValue: goalMode ? -Infinity : greedyObjective,
       baselineValue: goalMode ? -Infinity : greedyObjective,
-      bestOperationCount: goalMode ? Infinity : resultOperationCount(greedy),
+      bestOperationCount: goalMode ? Infinity : resultOperationCount(greedy, context),
       bestOutstanding: goalMode ? Infinity : sum((greedy.outstanding_outflows ?? []).map(item => Number(item.remaining || 0))),
       totalCapital: context.totalCapital,
       bestNode: null, alternatives: [], memo: new Map(), memoEvictions: 0
@@ -1436,17 +1533,42 @@ export class SearchStrategyBase {
     const goalSearchBudget = goalMode ? (this.max_decisions ?? 5000) : this.max_decisions;
     const settings = {
       maxDecisions: goalSearchBudget, maxLocalBranches: this.max_local_branches,
-      beamWidth: this.beam_width, endDate: context.endDate
+      beamWidth: this.beam_width, ...(this.time_limit_ms > 0 ? { timeLimitMs: this.time_limit_ms } : {}), endDate: context.endDate
+    };
+    // Bounded search can prune a path that GSS finds, so GSS is a second baseline.
+    // GSS cannot be interrupted and takes about as long as Greedy. Check it first,
+    // charge it to the time limit, and skip it when it could use most of that limit.
+    let gssObjective = -Infinity;
+    let gssElapsed = 0;
+    const gssFits = this.time_limit_ms === 0 || greedyElapsed <= this.time_limit_ms / 4;
+    if (this.mode === "gaml" && !goalMode && gssFits) {
+      const gssStartedAt = this.clock();
+      try {
+        const gss = new SimulationEngine().runUnfinalized(createGssPlanStrategy(this), input);
+        if (gss.valid) gssObjective = scopedObjective(gss, context);
+      } catch {
+        // GSS throws when it has no feasible plan; keep the other candidates.
+      }
+      gssElapsed = this.clock() - gssStartedAt;
+      // Adopting the plan runs GSS once more, so keep time for that too.
+      if (gssObjective > greedyObjective + EPS) gssElapsed *= 2;
+    }
+    const searchStartedAt = this.clock();
+    const budget = {
+      deadlineAt: this.time_limit_ms > 0 ? searchStartedAt + this.time_limit_ms - gssElapsed : null,
+      now: this.clock
     };
     const search = this.mode === "absolute"
-      ? runAbsolute(initial, context, settings, counters, evaluateGoal, initialGoalScore)
-      : runGaml(initial, context, settings, counters, evaluateGoal, initialGoalScore);
+      ? runAbsolute(initial, context, settings, counters, evaluateGoal, initialGoalScore, budget)
+      : runGaml(initial, context, settings, counters, evaluateGoal, initialGoalScore, budget);
     const diagnostics = {
       expanded_states: counters.expanded, leaves: counters.leaves,
       bound_pruned: counters.boundPruned, memo_pruned: counters.memoPruned,
       beam_pruned: search.beamPruned || 0, beam_duplicate_pruned: search.beamDuplicatePruned || 0, local_combination_pruned: counters.localPruned,
       root_strategy_peak: search.rootPeak || 0,
       budget_stopped: Boolean(search.budgetStopped),
+      ...(search.budgetStopped ? { budget_stop_reason: search.budgetStopReason ?? "expanded_state_limit" } : {}),
+      ...(this.time_limit_ms > 0 ? { time_budget_ms: this.time_limit_ms } : {}),
       budget_frontier_states: search.budgetFrontier?.length ?? 0,
       budget_frontier_checkpoints: search.budgetFrontierCheckpoints?.length ?? 0,
       state_memo_size: counters.memo.size,
@@ -1475,6 +1597,7 @@ export class SearchStrategyBase {
     let selectedPath = null;
     let selectedContinuation = false;
     let selectedReplay = null;
+    let useGssPlan = false;
 
     if (goalMode) {
       if (search.bestNode) selectedPath = nodePath(search.bestNode);
@@ -1523,6 +1646,11 @@ export class SearchStrategyBase {
           replay = { valid: false, replay_error: String(error?.message ?? error) };
         }
         replayedCandidates++;
+        // A best path the runtime cannot execute leaves the optimum unestablished.
+        if (candidate.source === "search" && !replay?.valid) {
+          diagnostics.optimality_proven = false;
+          resultMetadata.optimality_proven = false;
+        }
         const comparison = compareScopedResults(replay, greedy, context);
         if (comparison <= 0) {
           const rejectedObjective = scopedObjective(replay, context);
@@ -1530,7 +1658,7 @@ export class SearchStrategyBase {
             valid: Boolean(replay?.valid),
             comparison,
             objective: Number.isFinite(rejectedObjective) ? rejectedObjective : null,
-            operations: replay?.valid ? resultOperationCount(replay) : null,
+            operations: replay?.valid ? resultOperationCount(replay, context) : null,
             outstanding: replay?.valid
               ? sum((replay.outstanding_outflows ?? []).map(item => Number(item.remaining || 0))) : null,
             error: replay?.replay_error ?? replay?.error ?? replay?.invalid_reason ?? null
@@ -1545,7 +1673,18 @@ export class SearchStrategyBase {
       }
 
       const candidateObjective = selectedReplay ? scopedObjective(selectedReplay, context) : -Infinity;
-      diagnostics.result_selection = {
+      // Ties keep the searched or Greedy plan.
+      useGssPlan = gssObjective > Math.max(candidateObjective, greedyObjective) + EPS;
+      diagnostics.result_selection = useGssPlan ? {
+        selected: "GSS",
+        reason: "gss_financially_better",
+        completion_mode: "gss_fallback",
+        candidates_replayed: replayedCandidates,
+        rejected_replays: rejectedReplays,
+        candidate_objective: Number.isFinite(candidateObjective) ? candidateObjective : null,
+        greedy_objective: Number.isFinite(greedyObjective) ? greedyObjective : null,
+        gss_objective: gssObjective
+      } : {
         selected: selectedPath ? this.name : "Greedy",
         reason: !selectedPath ? "no_absolute_candidate_beats_greedy"
           : candidateObjective > greedyObjective + EPS ? "absolute_financially_better"
@@ -1555,12 +1694,19 @@ export class SearchStrategyBase {
         rejected_replays: rejectedReplays,
         candidate_objective: Number.isFinite(candidateObjective) ? candidateObjective : null,
         greedy_objective: Number.isFinite(greedyObjective) ? greedyObjective : null,
-        candidate_operations: selectedReplay ? resultOperationCount(selectedReplay) : null,
-        greedy_operations: resultOperationCount(greedy),
+        candidate_operations: selectedReplay ? resultOperationCount(selectedReplay, context) : null,
+        greedy_operations: resultOperationCount(greedy, context),
         candidate_outstanding: selectedReplay
           ? sum((selectedReplay.outstanding_outflows ?? []).map(item => Number(item.remaining || 0))) : null,
         greedy_outstanding: sum((greedy.outstanding_outflows ?? []).map(item => Number(item.remaining || 0)))
       };
+    }
+
+    if (useGssPlan) {
+      diagnostics.optimality_proven = false;
+      const session = createGssPlanStrategy(this).createSession(engineContext);
+      session.resultMetadata = { ...resultMetadata, optimality_proven: false };
+      return session;
     }
 
     if (!selectedPath) {
@@ -1569,7 +1715,7 @@ export class SearchStrategyBase {
         compound: this.compound, actual_leap_year: this.actual_leap_year,
         ait_enabled: this.ait_enabled, ait_rate: this.ait_rate
       }).createSession(engineContext);
-      fallback.resultMetadata = { ...resultMetadata, strategy_name: "Greedy" };
+      fallback.resultMetadata = { ...resultMetadata, strategy_name: this.name };
       return fallback;
     }
 

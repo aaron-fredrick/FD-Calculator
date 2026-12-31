@@ -3,6 +3,9 @@ import { normalizeInflowSchedule } from "./events.js";
 import { validateOutflowSchedule } from "./cashflows.js";
 import { addPeriod, formatISODate, parseISODate } from "./dates.js";
 
+// Balances are kept in cents, so fractions of a cent would make the ledgers disagree.
+const toCents = value => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+
 function deepFreeze(value) {
   if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
   for (const child of Object.values(value)) deepFreeze(child);
@@ -65,8 +68,8 @@ export function createSimulationContext(input = {}) {
     ids.add(id);
     return deepFreeze(new Account({
       id, bank_id: account.bank_id, bank_key: account.bank_key,
-      label: account.label, balance: account.balance,
-      supports_efd: account.supports_efd
+      label: account.label, balance: toCents(account.balance),
+      supports_efd: account.supports_efd, efd_only: account.efd_only
     }));
   });
 
@@ -82,11 +85,14 @@ export function createSimulationContext(input = {}) {
     }
     for (const accountId of Object.keys(destinations)) {
       if (!ids.has(accountId)) throw new RangeError("Inflow destination account " + accountId + " is not configured.");
+      destinations[accountId] = toCents(destinations[accountId]);
     }
   }
 
-  const outflows = deepFreeze(structuredClone(input.outflow_schedule ?? {}));
+  const outflows = structuredClone(input.outflow_schedule ?? {});
   validateOutflowSchedule(outflows, formatISODate(startDate), formatISODate(endDate), ids);
+  for (const entry of Object.values(outflows).flat()) entry.amount = toCents(entry.amount);
+  deepFreeze(outflows);
   const sourceFeeConfig = input.fee_config ?? new TransferFeeConfig();
   const feeConfig = deepFreeze(new TransferFeeConfig({
     default_inter_bank_fee: sourceFeeConfig.default_inter_bank_fee,

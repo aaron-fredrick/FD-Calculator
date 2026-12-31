@@ -1,4 +1,6 @@
 import { REPORT_TEMPLATE, REPORT_CSS, REPORT_JS } from "./template.js";
+import { xirr } from "./xirr.js";
+import { continuousNote, goalConfidence, percentage, rangeConfidence } from "./planned-modes.js";
 
 const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({
   "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
@@ -28,36 +30,11 @@ const scheduleText = item => item.type === "recurring"
   ? "Every "+(item.interval || "—")+" · "+iso(item.start_date)+" to "+iso(item.end_date)
   : (item.dates || []).map(iso).join(", ");
 const table = (title, columns, rows) => {
-  const head = columns.map(([,label])=>"<th>"+esc(label)+"</th>").join("");
+  const head = columns.map(([,label])=>'<th scope="col">'+esc(label)+"</th>").join("");
   const body = rows.length ? rows.map(row=>"<tr>"+columns.map(([key])=>"<td>"+esc(row[key] ?? "—")+"</td>").join("")+"</tr>").join("")
     : '<tr><td colspan="'+columns.length+'" class="empty">None configured</td></tr>';
   return '<details class="collapsible-table"><summary>'+esc(title)+' <span>'+rows.length+' rows · click to expand</span></summary><div class="table-wrap"><table><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table></div></details>';
 };
-function xirr(result) {
-  const flows = [];
-  const byDate = new Map();
-  for (const events of Object.values(result.timeline || {})) for (const event of events) {
-    const d=iso(event.on_date);
-    if (event.event_type==="inflow" && event.amount>0) byDate.set(d,(byDate.get(d)||0)-event.amount);
-    if (event.event_type==="outflow" && event.amount<0) byDate.set(d,(byDate.get(d)||0)-event.amount);
-  }
-  const opening = Math.max(0, Number(result.total_principal||0)-[...byDate.values()].reduce((s,v)=>s+Math.max(0,-v),0));
-  const dates=[...byDate.keys()].sort();
-  if(opening>0 && dates.length) byDate.set(dates[0],(byDate.get(dates[0])||0)-opening);
-  for(const [d,v] of byDate) if(v) flows.push([d,v]);
-  const terminal=Number(result.final_value??0)-Number(result.total_outflows_paid||0)-
-    (result.outstanding_outflows||[]).reduce((s,x)=>s+Number(x.remaining||0),0);
-  flows.push([iso(result.end_date),terminal]);
-  if(!flows.some(([,v])=>v<0)) return null;
-  const origin=Math.min(...flows.map(([d])=>Date.parse(d+"T00:00:00")));
-  const dated=flows.map(([d,v])=>[(Date.parse(d+"T00:00:00")-origin)/86400000/365,v]);
-  const npv=r=>dated.reduce((s,[t,v])=>s+v/Math.pow(1+r,t),0);
-  let lo=-.999999,hi=1,lv=npv(lo),hv=npv(hi);
-  while(lv*hv>0&&hi<1e6){hi=hi*2+1;hv=npv(hi);}
-  if(lv*hv>0)return null;
-  for(let i=0;i<160;i++){const mid=(lo+hi)/2,mv=npv(mid);if(Math.abs(mv)<1e-8)return mid*100;if(lv*mv<=0){hi=mid;hv=mv;}else{lo=mid;lv=mv;}}
-  return (lo+hi)/2*100;
-}
 function bankNamesFromConfig(config) {
   const source=config.bank_registry||config.bankRegistry||{};
   return Object.fromEntries(Object.entries(source).map(([id,row])=>[id,typeof row==="string"?row:row?.name||id]));
@@ -117,7 +94,7 @@ export function buildAccountChart(result,config,start,end,openingBalances) {
         append(date,++stage,label);
       } else if(e.event_type==="transfer"){
         if(label.startsWith("Transfer to ")||label.startsWith("Final sweep to ")){
-          cash[id]=(cash[id]||0)-Math.abs(amt);const channel=e.transfer_channel==="intra_bank"?"INTRA-BANK":"INTER-BANK";
+          cash[id]=(cash[id]||0)-(Math.abs(amt)-Number(e.fee||0));const channel=e.transfer_channel==="intra_bank"?"INTRA-BANK":"INTER-BANK";
           append(date,++stage,channel+" TO");if(e.fee>0){cash[id]=(cash[id]||0)-e.fee;append(date,++stage,channel+" TF");}
         }else if(label.startsWith("Transfer received")||label.startsWith("Final sweep received")){
           cash[id]=(cash[id]||0)+amt;append(date,++stage,e.transfer_channel==="intra_bank"?"INTRA-BANK TI":"INTER-BANK TI");
@@ -213,10 +190,21 @@ function buildExecution(result,accountDisplay) {
       if(!b)return;
       const account=result.accounts[b.account_id],accountName=account?.label||b.account_id;
       const start=iso(b.start),maturity=iso(b.end),product=b.option.label,fdType=b.option.is_efd?"eFD":"Standard FD";
+      const sourceTypes={direct:"Direct bank source",secondary:"Secondary source",fallback:"Fallback / assumption"};
+      const sourceType=sourceTypes[b.option.source_type]||b.option.source_type||"Source type not recorded";
+      const sourceEffectiveDate=b.option.source_effective_date||"Not recorded";
+      const sourceUrl=String(b.option.source_url||"").trim();
+      const sourceUrlHtml=/^https:\/\/[^\s"'<>]+$/i.test(sourceUrl)
+        ? '<a href="'+esc(sourceUrl)+'" target="_blank" rel="noopener noreferrer">Open source</a>'
+        : "Not recorded";
+      const sourceNotes=String(b.option.source_notes||"").trim();
+      const sourceNotesHtml=sourceNotes
+        ? '<details class="source-notes"><summary>Product source notes</summary><p>'+esc(sourceNotes)+'</p></details>'
+        : "";
       const gross=b.total_interest,netFlows=b.option.applyAITToCashFlows(b.principal,b.cash_flows,result.ait_enabled?result.ait_rate:0);
       const netInterest=netFlows.reduce((s,f)=>s+f.amount,0)-b.principal,ait=gross-netInterest;
       const step=unique.length+i+1;
-      actionParts.push('<div class="instruction booking-instruction"><div class="instruction-title"><span>STEP '+step+'</span> Open the fixed deposit</div><div class="detail-grid"><div><small>Account</small><b>'+esc(accountName)+'</b></div><div><small>Product</small><b>'+esc(product)+' · '+fdType+'</b></div><div><small>Investment amount</small><b>'+money(b.principal)+'</b></div><div><small>Rate / term</small><b>'+Number(b.option.annual_rate).toFixed(3)+'% p.a. · '+esc(b.option.period_str)+'</b></div><div><small>Booking → maturity</small><b>'+start+' → '+maturity+'</b></div><div><small>Payout</small><b>'+esc(payoutName(b.payout_type))+'</b></div><div><small>Catalogue eligibility</small><b>'+esc(formatProductEligibility(b.option))+'</b></div></div><p class="muted">Catalogue age and guardian conditions are informational; FD Cal does not verify a depositor’s eligibility. Confirm the current terms with the bank.</p></div>');
+      actionParts.push('<div class="instruction booking-instruction"><div class="instruction-title"><span>STEP '+step+'</span> Open the fixed deposit</div><div class="detail-grid"><div><small>Account</small><b>'+esc(accountName)+'</b></div><div><small>Product</small><b>'+esc(product)+' · '+fdType+'</b></div><div><small>Investment amount</small><b>'+money(b.principal)+'</b></div><div><small>Rate / term</small><b>'+Number(b.option.annual_rate).toFixed(3)+'% p.a. · '+esc(b.option.period_str)+'</b></div><div><small>Booking → maturity</small><b>'+start+' → '+maturity+'</b></div><div><small>Minimum deposit</small><b>'+money(b.option.min_amount)+(b.option.min_amount_assumed?' (assumed, not published)':'')+'</b></div><div><small>Payout</small><b>'+esc(payoutName(b.payout_type))+'</b></div><div><small>Catalogue eligibility</small><b>'+esc(formatProductEligibility(b.option))+'</b></div><div><small>Product source</small><b>'+esc(sourceType)+'</b></div><div><small>Source effective date</small><b>'+esc(sourceEffectiveDate)+'</b></div><div><small>Source reference</small><b>'+sourceUrlHtml+'</b></div></div><p class="muted">Catalogue age and guardian conditions are informational; FD Cal does not verify a depositor’s eligibility. Confirm the current terms with the bank.</p>'+sourceNotesHtml+'</div>');
       investmentRows.push({account:accountName,product:product+" · "+fdType,principal:amount(b.principal),rate:Number(b.option.annual_rate).toFixed(3)+"%",term:b.option.period_str,booking:start,maturity,gross:amount(gross),ait:amount(ait),net:amount(netInterest)});
       const context=bookingEvents.find(x=>x.booking_ref===ref)?.decision_context||{};
     });
@@ -246,15 +234,21 @@ export function generateHtmlReport(result,config) {
   for(const a of Object.values(result.accounts||{})){
     const bankId=a.bank_id||a.bank_key||"Bank";
     const bank=bankNamesFromConfig(config)[bankId]||String(bankId).replace(/^LK_/,"").replaceAll("_"," ").replace(/\b\w/g,c=>c.toUpperCase());
-    accountDisplay[a.id]=(a.label||a.id)+" · "+bank;
+    accountDisplay[a.id]=a.label===bank?bank:(a.label||a.id)+" · "+bank;
   }
   const configured=Array.isArray(config.accounts)?config.accounts:Object.values(config.accounts||{});
   const openingBalances=Object.fromEntries(configured.map(a=>[a.id,Number(a.balance||0)]));
   const bankNames=bankNamesFromConfig(config);
-  const accountRows=Object.values(result.accounts||{}).map(a=>({label:a.label||a.id,id:a.id,bank:bankNames[a.bank_id||a.bank_key]||String(a.bank_id||a.bank_key||"").replace(/^LK_/,"").replaceAll("_"," "),balance:amount(openingBalances[a.id]??a.balance),efd:a.supports_efd?"Enabled":"Standard FD only",role:a.id===config.consolidation_account_id?"Consolidation account":"Investment account"}));
+  const accountRows=Object.values(result.accounts||{}).map(a=>({label:a.label||a.id,id:a.id,bank:bankNames[a.bank_id||a.bank_key]||String(a.bank_id||a.bank_key||"").replace(/^LK_/,"").replaceAll("_"," "),balance:amount(openingBalances[a.id]??a.balance),efd:a.efd_only?"eFD only":a.supports_efd?"Standard and eFD":"Standard FD only",role:a.id===config.consolidation_account_id?"Consolidation account":"Investment account"}));
   const inflows=(config.inflow_summaries||[]).map(x=>({name:x.name,amount:amount(x.amount),schedule:scheduleText(x),account:result.accounts?.[x.account_id]?.label||x.account_id,occurrences:x.occurrences,total:amount(x.total)}));
   const outflows=(config.outflow_summaries||[]).map(x=>({name:x.name,amount:amount(x.amount),schedule:scheduleText(x),account:result.accounts?.[x.account_id]?.label||x.account_id,occurrences:x.occurrences,total:amount(x.total),policy:x.payment_policy||"—"}));
-  const accountTable=table("Accounts",[["label","Account"],["id","Account ID"],["bank","Bank"],["balance","Opening balance (LKR)"],["efd","eFD capability"],["role","Role"]],accountRows);
+  const catalogueRows=[...new Map(Object.values(result.accounts||{}).map(account=>{
+    const id=account.bank_id||account.bank_key||"";
+    const entry=config.bank_dataset_registry?.[id]||{};
+    const labels={populated_direct:"Direct bank source",populated_secondary:"Secondary source",no_public_rate_verified:"No public rate verified"};return [id,{bank:bankNames[id]||id,status:labels[entry.research_status]||entry.research_status||"Source status not recorded",reviewed:entry.dataset_reviewed_at||"Review date not recorded"}];
+  })).values()];
+  const catalogueTable=table("Selected-bank source status",[["bank","Bank"],["status","Catalogue source status"],["reviewed","Last reviewed"]],catalogueRows);
+  const accountTable=table("Accounts",[["label","Account"],["id","Account ID"],["bank","Bank"],["balance","Opening balance (LKR)"],["efd","FD products used"],["role","Role"]],accountRows);
   const inflowTable=table("Planned inflows",[["name","Inflow"],["amount","Per occurrence (LKR)"],["schedule","Schedule"],["account","Credit account"],["occurrences","Count"],["total","Total (LKR)"]],inflows);
   const outflowTable=table("Planned outflows",[["name","Outflow"],["amount","Per occurrence (LKR)"],["schedule","Schedule"],["account","Debit account"],["occurrences","Count"],["total","Total (LKR)"],["policy","Payment policy"]],outflows);
   const execution=buildExecution(result,accountDisplay);
@@ -269,16 +263,36 @@ export function generateHtmlReport(result,config) {
   const ledgerRows=buildLedger(result);
   const fee=config.fee_config||{};
   const xirrValue=xirr(result),gross=Number(result.total_interest||0),ait=Number(result.ait_withheld||0),fees=Number(result.total_transfer_fees||0),net=Number(result.net_interest??result.net_interest_after_ait??gross-ait-fees);
-  const totalCapital=Number(result.total_principal||0),yieldPct=totalCapital?net/totalCapital*100:0;
+  const totalCapital=Number(result.contributed_capital??result.total_principal??0),preWithdrawalValue=Number(result.pre_withdrawal_value??result.final_value??0),outflowsPaid=Number(result.total_outflows_paid||0),closingAssets=Number(result.closing_assets??result.cash_retained??0),outstandingLiabilities=Number(result.outstanding_liabilities??(result.outstanding_outflows||[]).reduce((sum,item)=>sum+Number(item.remaining||0),0)),closingNetWorth=Number(result.closing_net_worth??result.cash_flow_net_worth??closingAssets-outstandingLiabilities),yieldPct=totalCapital?net/totalCapital*100:0;
+  const selectedStrategy=result.search_diagnostics?.result_selection?.selected;
+  const strategyDetail=result.range_outcome?"Planned by "+result.range_outcome.planned_by+". "+rangeConfidence(result.range_outcome):selectedStrategy&&selectedStrategy!==result.strategy_name?("Executed path: "+selectedStrategy+(result.search_diagnostics?.result_selection?.completion_mode?.endsWith("_fallback")?" fallback":"")):"Selected simulation path";
   const overview='<div class="overview-grid">'+
     '<article class="panel"><small>Simulation window</small><strong>'+start+' → '+end+'</strong><p>'+days+' calendar days</p></article>'+
-    '<article class="panel"><small>Strategy</small><strong>'+esc(result.strategy_name)+'</strong><p>Selected simulation path</p></article>'+
-    '<article class="panel"><small>Interest calculation</small><strong>'+(config.compound?"Compound":"Simple")+'</strong><p>'+(config.actual_leap_year?"Actual leap-year basis":"365-day basis")+'</p></article>'+
+    '<article class="panel"><small>Strategy</small><strong>'+esc(result.strategy_name)+'</strong><p>'+esc(strategyDetail)+'</p></article>'+
+    '<article class="panel"><small>Interest calculation</small><strong>'+(config.compound?"Compound":"Simple")+'</strong><p>'+(config.actual_leap_year?"Actual elapsed days ÷ start-year 365/366 denominator; the same denominator applies to the full accrual interval, including cross-year terms.":"Actual elapsed days ÷ 365 denominator.")+'</p></article>'+
     '<article class="panel"><small>Tax treatment</small><strong>'+(result.ait_enabled?"AIT · "+(result.ait_rate*100).toFixed(1)+"%":"AIT disabled")+'</strong><p>Applied to interest payouts</p></article>'+
     '<article class="panel"><small>Consolidation account</small><strong>'+esc(accountDisplay[config.consolidation_account_id]||config.consolidation_account_id||"—")+'</strong><p>Terminal cash destination</p></article>'+
     '<article class="panel"><small>Default transfer fees</small><strong>'+money(fee.default_inter_bank_fee||0)+'</strong><p>Inter-bank · Same-bank '+money(fee.same_bank_fee||0)+'</p></article></div>';
   const warning=result.outstanding_outflows?.length?'<p class="warning">Outstanding outflows remain: '+esc(result.outstanding_outflows.map(x=>x.name+" "+amount(x.remaining)).join("; "))+'</p>':"";
-  const goal=result.goal_outcome??null;
+  const balanceGoal=result.goal_outcome?.metric==="account_balance"?result.goal_outcome:null;
+  const goal=balanceGoal?null:result.goal_outcome??null;
+  const tile=(label,value,note)=>'<div class="outcome-metric"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong><p>'+esc(note)+'</p></div>';
+  const accountName=id=>accountDisplay[id]||id||"—";
+  const balanceGoalPanel=balanceGoal?'<div class="equation-panel"><b>Goal reached · balance in '+esc(accountName(balanceGoal.account_id))+'</b><div class="outcome-grid">'+
+    tile("Goal target (LKR)",amount(balanceGoal.target),"The balance you want in the goal account.")+
+    tile("Goal date",balanceGoal.achievement_date,"The earliest date found.")+
+    tile("Time to goal",count(balanceGoal.elapsed_days)+" days","Calendar days from the start date.")+
+    tile("Balance on that date (LKR)",amount(balanceGoal.actual),"After all money moves to the goal account, with tax and fees paid.")+
+    tile("Fastest plan",balanceGoal.planned_by,"The strategy that reached the goal first.")+
+    '</div><p class="muted">'+esc(goalConfidence(balanceGoal))+'</p></div>':'';
+  const endless=result.continuous_outcome??null;
+  const endlessPanel=endless?'<div class="equation-panel"><b>Best repeating pattern · '+esc(endless.pattern_name)+'</b><div class="outcome-grid">'+
+    tile("Yearly return",percentage(endless.annual_return),"After tax and transfer fees.")+
+    tile("Money kept at",endless.home_account_id?accountName(endless.home_account_id):"Each own account",endless.home_account_id?"Gather money here when it repays the transfer fee within a year.":"Every account reinvests its own money.")+
+    endless.checkpoints.map(point=>tile((point.years?"After "+point.years+(point.years===1?" year":" years"):"On "+point.date)+" (LKR)",amount(point.value),point.date)).join("")+
+    '</div><p class="muted">'+esc(continuousNote(endless))+'</p></div>'+
+    table("What to repeat",[["account","Account"],["product","Deposit"],["rate","Rate"],["yield","Yearly yield when repeated"],["share","Share of invested money"]],endless.steps.map(step=>({account:accountName(step.account_id),product:step.option,rate:step.annual_rate.toFixed(2)+"%",yield:percentage(step.effective_annual_yield),share:Math.round(step.share*100)+"%"})))+
+    table("Patterns compared",[["pattern","Pattern"],["home","Money kept at"],["value","Value on "+endless.projection_date+" (LKR)"],["fees","Transfer fees (LKR)"]],endless.compared.map(item=>({pattern:item.name,home:item.home?accountName(item.home):"Each own account",value:item.value===null?"Cannot pay every outflow":amount(item.value),fees:amount(item.transfer_fees)}))):'';
   const goalStatus=goal?.stopping_reason==="goal_achieved_on_final_consolidation"?"Reached only on final consolidation sweep":goal?.achieved?"Target achieved at an event boundary":goal?.stopping_reason==="no_future_events"
     ?"Stopped: no future events can advance the goal":goal?.stopping_reason==="simulation_invalid"
       ?"Stopped: simulation invalid":"Stopped at the 30-year safety horizon";
@@ -295,9 +309,9 @@ export function generateHtmlReport(result,config) {
   for(const [dateKey,events] of Object.entries(result.timeline||{}).sort(([a],[b])=>Number(a)-Number(b)))for(const event of events)if(Number.isFinite(event.goal_metric_after))goalTimelineRows.push({date:iso(event.on_date),event:event.label||event.event_type,credited:amount(event.goal_metric_after),status:goal?.achieved&&iso(event.on_date)===goal.achievement_date?(goal.stopping_reason==='goal_achieved_on_final_consolidation'?'Final consolidation sweep':'First achievement boundary'):'—'});
   const goalTimeline=goal?table('Goal-credit progression',[['date','Date'],['event','Event boundary'],['credited','Cumulative credited net interest (LKR)'],['status','Status']],goalTimelineRows):'';
   const portfolioOutcome=goal
-    ? '<div class="equation-panel"><b>Supporting portfolio accounting at the stopping boundary</b><div class="equation"><div><small>Portfolio gross interest (LKR)</small><strong class="positive">'+amount(gross)+'</strong></div><span>−</span><div><small>AIT withheld (LKR)</small><strong class="negative">'+amount(ait)+'</strong></div><span>−</span><div><small>Transfer fees (LKR)</small><strong class="negative">'+amount(fees)+'</strong></div><span>=</span><div class="equation-result"><small>Portfolio net interest (LKR)</small><strong>'+amount(net)+'</strong></div></div><p class="muted">These totals cover the whole portfolio. Portfolio net interest subtracts every transfer fee; the goal metric reflects only the proportional fee share allocated to interest provenance that is newly credited to consolidation. The two values are therefore not interchangeable.</p></div><div class="outcome-grid"><div class="outcome-metric"><small>Capital contributed (LKR)</small><strong>'+amount(totalCapital)+'</strong><p>Opening funds plus scheduled deposits.</p></div><div class="outcome-metric"><small>Portfolio value at stop (LKR)</small><strong>'+amount(result.final_value??0)+'</strong><p>Cash and investment value at the achievement or stopping boundary.</p></div></div>'
-    : '<div class="equation-panel"><b>Net interest reconciliation</b><div class="equation"><div><small>Gross interest (LKR)</small><strong class="positive">'+amount(gross)+'</strong></div><span>−</span><div><small>AIT withheld (LKR)</small><strong class="negative">'+amount(ait)+'</strong></div><span>−</span><div><small>Transfer fees (LKR)</small><strong class="negative">'+amount(fees)+'</strong></div><span>=</span><div class="equation-result"><small>Net interest (LKR)</small><strong>'+amount(net)+'</strong></div></div><p class="muted">Net interest = gross interest − AIT − transfer fees. AIT is withheld from interest; transfer fees are deducted from cash.</p></div><div class="outcome-grid"><div class="outcome-metric"><small>Total capital contributed (LKR)</small><strong>'+amount(totalCapital)+'</strong><p>Opening funds plus scheduled deposits.</p></div><div class="outcome-metric"><small>Final simulated portfolio value (LKR)</small><strong>'+amount(result.final_value??0)+'</strong><p>Cash and investment value at the end of the simulation.</p></div><div class="outcome-metric"><small>Net return on contributed capital</small><strong>'+yieldPct.toFixed(3)+'%</strong><p>Net interest divided by total contributed capital.</p></div><div class="outcome-metric"><small>Annualised money-weighted return</small><strong>'+(xirrValue===null?"N/A":xirrValue.toFixed(3)+"% p.a.")+'</strong><p>XIRR accounts for the timing of deposits and withdrawals.</p></div></div>';
-  const outcome=goalPanel+goalSearch+goalTimeline+portfolioOutcome+warning;
+    ? '<div class="equation-panel"><b>Supporting portfolio accounting at the stopping boundary</b><div class="equation"><div><small>Portfolio gross interest (LKR)</small><strong class="positive">'+amount(gross)+'</strong></div><span>−</span><div><small>AIT withheld (LKR)</small><strong class="negative">'+amount(ait)+'</strong></div><span>−</span><div><small>Transfer fees (LKR)</small><strong class="negative">'+amount(fees)+'</strong></div><span>=</span><div class="equation-result"><small>Portfolio net interest (LKR)</small><strong>'+amount(net)+'</strong></div></div><p class="muted">These totals cover the whole portfolio. Portfolio net interest subtracts every transfer fee; the goal metric reflects only the proportional fee share allocated to interest provenance that is newly credited to consolidation. The two values are therefore not interchangeable.</p></div><div class="outcome-grid"><div class="outcome-metric"><small>Capital contributed (LKR)</small><strong>'+amount(totalCapital)+'</strong><p>Opening funds plus scheduled deposits.</p></div><div class="outcome-metric"><small>Pre-withdrawal value at stop (LKR)</small><strong>'+amount(preWithdrawalValue)+'</strong><p>Aggregate capital and return before deducting paid outflows.</p></div></div>'
+    : '<div class="equation-panel"><b>Net interest reconciliation</b><div class="equation"><div><small>Gross interest (LKR)</small><strong class="positive">'+amount(gross)+'</strong></div><span>−</span><div><small>AIT withheld (LKR)</small><strong class="negative">'+amount(ait)+'</strong></div><span>−</span><div><small>Transfer fees (LKR)</small><strong class="negative">'+amount(fees)+'</strong></div><span>=</span><div class="equation-result"><small>Net interest (LKR)</small><strong>'+amount(net)+'</strong></div></div><p class="muted">Net interest = gross interest − AIT − transfer fees. AIT is withheld from interest; transfer fees are deducted from cash.</p></div><div class="outcome-grid"><div class="outcome-metric"><small>Total capital contributed (LKR)</small><strong>'+amount(totalCapital)+'</strong><p>Opening funds plus scheduled deposits.</p></div><div class="outcome-metric"><small>Pre-withdrawal value (LKR)</small><strong>'+amount(preWithdrawalValue)+'</strong><p>Capital and return before deducting paid outflows.</p></div><div class="outcome-metric"><small>Outflows paid (LKR)</small><strong>'+amount(outflowsPaid)+'</strong><p>Cash requirements settled during the simulation.</p></div><div class="outcome-metric"><small>Closing assets (LKR)</small><strong>'+amount(closingAssets)+'</strong><p>Cash remaining across all accounts.</p></div><div class="outcome-metric"><small>Outstanding liabilities (LKR)</small><strong>'+amount(outstandingLiabilities)+'</strong><p>Unpaid outflows carried beyond the simulation boundary.</p></div><div class="outcome-metric"><small>Closing net worth (LKR)</small><strong>'+amount(closingNetWorth)+'</strong><p>Closing assets less outstanding liabilities.</p></div><div class="outcome-metric"><small>Net return on contributed capital</small><strong>'+yieldPct.toFixed(3)+'%</strong><p>Net interest divided by total contributed capital.</p></div><div class="outcome-metric"><small>Annualised money-weighted return</small><strong>'+(xirrValue===null?"N/A":xirrValue.toFixed(3)+"% p.a.")+'</strong><p>XIRR accounts for the timing of deposits and withdrawals.</p></div></div>';
+  const outcome=balanceGoalPanel+endlessPanel+goalPanel+goalSearch+goalTimeline+portfolioOutcome+warning+'<p class="muted">Bank rates and fees are research inputs, not bank confirmations. Review dates are shown when recorded; otherwise the catalogue marks them as not recorded.</p>';
   const flowTotals=new Map();
   const flowStyles={
     "Inflow (Deposits)":"#82aaff",
@@ -364,14 +378,14 @@ export function generateHtmlReport(result,config) {
   })));
   const returnChartTable=table("Return composition chart data",[["name","Component"],["value","Amount (LKR)"]],chartData.returns.map(item=>({name:item.name,value:amount(item.value)})));
   const chartJson=JSON.stringify(chartData).replace(/<\//g,"<\\/");
-  const ledger='<details class="collapsible-table"><summary>Ledger entries <span>'+ledgerRows.length+' rows · expand</span></summary><div class="table-wrap"><table><thead><tr><th>Date</th><th>Account</th><th>Event</th><th class="num">Amount (LKR)</th><th>Description</th><th class="num">Balance after (LKR)</th></tr></thead><tbody>'+(ledgerRows.join("")||'<tr><td colspan="6" class="empty">No events</td></tr>')+'</tbody></table></div></details>';
+  const ledger='<details class="collapsible-table"><summary>Ledger entries <span>'+ledgerRows.length+' rows · expand</span></summary><div class="table-wrap"><table><thead><tr><th scope="col">Date</th><th scope="col">Account</th><th scope="col">Event</th><th scope="col" class="num">Amount (LKR)</th><th scope="col">Description</th><th scope="col" class="num">Balance after (LKR)</th></tr></thead><tbody>'+(ledgerRows.join("")||'<tr><td colspan="6" class="empty">No events</td></tr>')+'</tbody></table></div></details>';
   const replacements={
     "{{REPORT_TITLE}}":"FD Cal · Simulation Report",
     "{{REPORT_PERIOD}}":start+" — "+end+" · "+days+" calendar days · "+result.strategy_name+" strategy",
     "{{OVERVIEW_CONTENT}}":overview,
     "{{OUTCOME_CONTENT}}":outcome,
     "{{EXECUTION_CONTENT}}":execution.html,
-    "{{PORTFOLIO_CONTENT}}":accountTable+investmentTable,
+    "{{PORTFOLIO_CONTENT}}":accountTable+catalogueTable+investmentTable,
     "{{CASHFLOW_CONTENT}}":'<div class="grid2"><div>'+inflowTable+'</div><div>'+outflowTable+'</div></div>',
     "{{ANALYTICS_CONTENT}}":'<div class="chart-grid"><article class="chart-panel"><h3>Account cash and bank FD principal</h3><canvas id="account-chart" aria-label="Intra-day account cash and bank fixed deposit principal by event stage"></canvas>'+accountChartTable+'<p class="muted">Each plotted stage is the state immediately after a ledger event. Account lines show liquid cash; bank FD lines aggregate outstanding principal only. Interest is excluded from FD principal.</p></article><article class="chart-panel"><h3>Cash movement timeline</h3><canvas id="cashflow-chart" aria-label="Cash movement timeline"></canvas>'+cashflowChartTable+'<p class="muted">Positive values are receipts; negative values are uses of cash. Shift + wheel scales vertically; Alt + wheel scales horizontally around the cursor. Use Reset view to restore the full timeline.</p></article><article class="chart-panel"><h3>FD maturity schedule</h3><canvas id="maturity-chart" aria-label="FD booking and maturity schedule"></canvas>'+maturityChartTable+'<p class="muted">Bars span each contract booking date to maturity.</p></article><article class="chart-panel"><h3>Return composition</h3><canvas id="returns-chart" aria-label="Net return composition"></canvas>'+returnChartTable+'<p class="muted">Gross interest is split into net interest retained, transfer fees and AIT withheld.</p></article></div>',
     "{{PORTFOLIO_AUDIT_CONTENT}}":capitalTable,

@@ -1,3 +1,6 @@
+import { xirr } from "./xirr.js";
+import { continuousNote, goalConfidence, percentage, rangeConfidence } from "./planned-modes.js";
+
 const W=132;
 const RESET="\x1b[0m",BOLD="\x1b[1m",DIM="\x1b[2m";
 const C={date:"\x1b[36m",desc:"\x1b[90m",sep:"\x1b[90m",inflow:"\x1b[94m",outflow:"\x1b[91m",transfer:"\x1b[96m",carry:"\x1b[93m",booking:"\x1b[95m",maturity:"\x1b[32m",cash:"\x1b[92m",idle:"\x1b[90m",orange:"\x1b[38;5;208m",purple:"\x1b[38;5;183m"};
@@ -9,17 +12,6 @@ const pad=(v,n)=>String(v??"").slice(0,n).padEnd(n);
 const line=(char="-")=>char.repeat(W);
 const color=(s,c,on)=>on?c+s+RESET:s;
 const summaryLine=(label,value,c,on)=>"  "+color(pad(label,34),c,on)+" : "+color(BOLD+value, BOLD,on);
-function xirr(result){
- const events=Object.values(result.timeline).flat(),contrib=new Map(),withdrawals=new Map();
- for(const e of events){const d=date(e.on_date);if(e.event_type==="inflow"&&e.amount>0)contrib.set(d,(contrib.get(d)||0)+e.amount);if(e.event_type==="outflow"&&e.amount<0)withdrawals.set(d,(withdrawals.get(d)||0)-e.amount);}
- const opening=Math.max(0,result.total_principal-[...contrib.values()].reduce((a,b)=>a+b,0)),first=events.map(e=>date(e.on_date)).sort()[0];
- const flows=[];if(opening>0)flows.push([first,-opening]);for(const [d,v] of contrib)if(v>0)flows.push([d,-v]);for(const [d,v] of withdrawals)if(v>0)flows.push([d,v]);
- const liabilities=(result.outstanding_outflows||[]).reduce((a,x)=>a+Number(x.remaining||0),0),terminal=Number(result.final_value_after_ait??result.final_value)-Number(result.total_outflows_paid||0)-liabilities;
- flows.push([date(result.end_date),terminal]);if(!flows.some(x=>x[1]<0))return null;
- const origin=Math.min(...flows.map(x=>Date.parse(x[0]+"T00:00:00"))),dated=flows.map(([d,v])=>[(Date.parse(d+"T00:00:00")-origin)/86400000/365,v]);
- const npv=r=>dated.reduce((s,[t,v])=>s+v/Math.pow(1+r,t),0);let lo=-.999999,hi=1,lv=npv(lo),hv=npv(hi);while(lv*hv>0&&hi<1e6){hi=hi*2+1;hv=npv(hi);}if(lv*hv>0)return null;
- for(let i=0;i<200;i++){const mid=(lo+hi)/2,mv=npv(mid);if(Math.abs(mv)<1e-8)return mid*100;if(lv*mv<=0){hi=mid;hv=mv}else{lo=mid;lv=mv}}return (lo+hi)/2*100;
-}
 function timelineText(result,on){
  const out=[],typeWidth=20,sep="  "+"-".repeat(12)+" "+"-".repeat(12)+" "+"-".repeat(typeWidth)+" "+"-".repeat(14)+" "+"-".repeat(14)+"   "+"-".repeat(55);
  out.push("",line("="),"  EVENT TIMELINE  ["+result.strategy_name+" strategy]",line("="));
@@ -54,6 +46,13 @@ function bookingText(result){
  result.bookings.forEach((b,i)=>{const ref="FD-"+String(i+1).padStart(4,"0"),bank=b.bank_id||b.bank_key||"-",type=b.option.is_efd?"eFD":"Standard",p=abbr[b.payout_type]||b.payout_type;
   if(b.payout_type==="cumulative")out.push("  "+pad(ref,9)+" "+pad(bank,12)+" "+pad(type,9)+" "+pad(b.option.label,23)+" "+pad(p,18)+" "+pad(date(b.start),11)+" "+pad(date(b.end),11)+" "+money(b.principal).padStart(12)+" "+money(b.total_interest).padStart(10)+" "+money(b.total_received).padStart(12));
   else{out.push("  "+pad(ref,9)+" "+pad(bank,12)+" "+pad(type,9)+" "+pad(b.option.label,23)+" "+pad(p,18)+" "+pad(date(b.start),11)+" "+pad(date(b.end),11)+" "+money(b.principal).padStart(12)+" "+" ".repeat(10)+" "+" ".repeat(12));(b.cash_flows||[]).forEach((f,j)=>{const last=j===b.cash_flows.length-1,lbl=last&&b.payout_type==="periodic_interest"?"capital+interest":last?"last instalment":"payment "+(j+1);out.push("  "+" ".repeat(9)+"   * "+pad(lbl,22)+" ".repeat(18)+" ".repeat(11)+" "+pad(date(f.date),11)+" ".repeat(12)+" ".repeat(10)+" "+money(f.amount).padStart(12));});}
+  const sourceTypes={direct:"direct bank source",secondary:"secondary source",fallback:"fallback / assumption"};
+  const sourceType=sourceTypes[b.option.source_type]||b.option.source_type||"not recorded";
+  const rawSourceUrl=String(b.option.source_url||"").trim();
+  const sourceUrl=/^https:\/\/[^\s"'<>]+$/i.test(rawSourceUrl)?rawSourceUrl:"not recorded";
+  out.push("    Source: "+sourceType+" · effective date: "+(b.option.source_effective_date||"not recorded")+" · "+sourceUrl);
+  const notes=String(b.option.source_notes||"").replace(/\s+/g," ").trim();
+  if(notes)out.push("    Source notes: "+notes);
  });out.push(line("-"));return out.join("\n");
 }
 export function formatSimulation(result,config,configPath,optionsPath,{color:useColor=Boolean(process.stdout?.isTTY&&!process.env.NO_COLOR),showEventTimeline=true,showBookingLedger=true}={}){
@@ -61,7 +60,7 @@ export function formatSimulation(result,config,configPath,optionsPath,{color:use
  const actualEnd=result.end_date??config.end;
  const days=Math.round((new Date(actualEnd)-new Date(config.start))/86400000)+1;
  out.push("  Window: "+date(config.start)+" -> "+date(actualEnd)+" ("+days+" days) | Method: "+(config.compound?"Compound":"Simple interest")+" ("+(config.actual_leap_year?"366d leap":"365d")+")","  Start date: "+date(config.start),"  Accounts:");
- for(const a of config.accounts)out.push("    - "+a.id+": "+a.label+" ["+a.bank_id+"] starting funds "+money(a.balance)+" LKR | eFD "+(a.supports_efd?"enabled":"disabled"));
+ for(const a of config.accounts)out.push("    - "+a.id+": "+a.label+" ["+a.bank_id+"] starting funds "+money(a.balance)+" LKR | eFD "+(a.efd_only?"only":a.supports_efd?"enabled":"disabled"));
  out.push("  AIT withholding: "+(config.ait_enabled?"enabled ("+(Number(config.ait_rate??.1)*100).toFixed(1)+"% of interest)":"disabled"),"  Transfer fees: inter-bank "+money(config.fee_config.default_inter_bank_fee)+" LKR | same-bank "+money(config.fee_config.same_bank_fee)+" LKR","  New-money inflows:");
  if(!config.inflow_summaries?.length)out.push("    - None");for(const x of config.inflow_summaries||[])out.push("    - "+x.name+": "+money(x.amount)+" LKR "+(x.type==="recurring"?"every "+x.interval+" from "+date(x.start_date)+" to "+date(x.end_date):"on "+(x.dates||[]).map(date).join(", "))+", account "+x.account_id+" | "+x.occurrences+" payments, "+money(x.total)+" LKR total");
  out.push("  Planned outflows:");if(!config.outflow_summaries?.length)out.push("    - None");for(const x of config.outflow_summaries||[])out.push("    - "+x.name+": "+money(x.amount)+" LKR x "+x.occurrences+" ("+x.payment_policy+") on "+(x.dates||[]).map(date).join(", "));
@@ -69,7 +68,15 @@ export function formatSimulation(result,config,configPath,optionsPath,{color:use
  out.push("  Starting funds: "+money(start)+" LKR | Scheduled new money: "+money(inflows)+" LKR | Total planned capital: "+money(start+inflows)+" LKR");
  if(showEventTimeline)out.push(timelineText(result,useColor));
  if(result.decision_log?.length){} // The legacy decision log is opt-in; CLI disables it by default.
- if(result.goal_outcome){
+ if(result.range_outcome){
+  out.push("",line("="),"  PLAN QUALITY",line("-"),summaryLine("Planned by",result.range_outcome.planned_by,C.booking,useColor),"  "+rangeConfidence(result.range_outcome));
+ }
+ if(result.goal_outcome?.metric==="account_balance"){
+  const g=result.goal_outcome,account=config.accounts.find(a=>a.id===g.account_id);
+  out.push("",line("="),"  GOAL OUTCOME  [balance in "+(account?.label||g.account_id)+"]",line("-"));
+  out.push(summaryLine("Goal Target",money(g.target)+" LKR",C.booking,useColor),summaryLine("Balance on Goal Date",money(g.actual)+" LKR",C.cash,useColor),summaryLine("Goal Date",g.achievement_date,C.date,useColor),summaryLine("Days to Goal",String(g.elapsed_days),C.date,useColor),summaryLine("Fastest Plan",g.planned_by,C.booking,useColor));
+  out.push("  "+goalConfidence(g));
+ }else if(result.goal_outcome){
   const g=result.goal_outcome;
   out.push("",line("="),"  GOAL OUTCOME  [consolidation net interest]",line("-"));
   out.push(summaryLine("Goal Target",money(g.target)+" LKR",C.booking,useColor));
@@ -86,6 +93,13 @@ export function formatSimulation(result,config,configPath,optionsPath,{color:use
   }
  }
   out.push("",line("="),"  GRAND SUMMARY  ["+result.strategy_name+"]",line("-"));
+ if(result.continuous_outcome){
+  const o=result.continuous_outcome,label=id=>config.accounts.find(a=>a.id===id)?.label||id;
+  out.push("","  CONTINUOUS PLAN",line("-"),summaryLine("Best Pattern",o.pattern_name,C.booking,useColor),summaryLine("Money Kept At",o.home_account_id?label(o.home_account_id):"Each own account",C.idle,useColor),summaryLine("Yearly Return",percentage(o.annual_return)+" after tax and fees",C.maturity,useColor),"  Repeat:");
+  for(const s of o.steps)out.push("    - "+label(s.account_id)+": "+s.option+" @ "+s.annual_rate.toFixed(2)+"% ("+percentage(s.effective_annual_yield)+" a year when repeated, "+Math.round(s.share*100)+"% of invested money)");
+  out.push("  Value if you keep going:");for(const c of o.checkpoints)out.push("    - "+c.date+": "+money(c.value)+" LKR");
+  out.push("  "+continuousNote(o));
+ }
  const totalRet=result.total_principal>0?result.total_interest/result.total_principal*100:0,netRet=result.total_principal>0?result.net_interest_after_ait/result.total_principal*100:0,annual=xirr(result);
  out.push(summaryLine("Total Capital",money(result.total_principal)+" LKR",C.inflow,useColor),summaryLine("Gross Interest",money(result.total_interest)+" LKR",C.maturity,useColor),summaryLine("Transfer Fees","-"+money(result.total_transfer_fees)+" LKR",C.transfer,useColor),summaryLine(result.ait_enabled?"AIT ("+(result.ait_rate*100).toFixed(0)+"% of interest)":"AIT (disabled)","-"+money(result.ait_withheld)+" LKR",C.outflow,useColor));
  if(result.total_outflows_due){out.push(summaryLine("Total Outflows",money(result.total_outflows_due)+" LKR",C.outflow,useColor),summaryLine("Outflows Paid",money(result.total_outflows_paid)+" LKR",C.outflow,useColor));if(result.outstanding_outflows?.length){const n=result.outstanding_outflows.reduce((s,x)=>s+Number(x.remaining||0),0);out.push(summaryLine("Outstanding",money(n)+" LKR",C.outflow,useColor));for(const x of result.outstanding_outflows)out.push("    - "+(x.name||"Outflow")+" ["+(x.account_id||"")+"]: "+money(x.remaining)+" LKR ("+(x.payment_policy||"")+")");}}

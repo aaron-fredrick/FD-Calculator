@@ -1,15 +1,46 @@
-import { addPeriod, daysBetween, parsePeriodDays } from "./dates.js";
+import { addPeriod, daysBetween, parseISODate, parsePeriodDays } from "./dates.js";
 import { calcInterest } from "./interest.js";
 
 export const CUMULATIVE = "cumulative";
 export const PERIODIC_INTEREST = "periodic_interest";
 export const INSTALLMENT = "installment";
-export const AIT_RATE = 0.10;
+export const AIT_ASSUMPTION = Object.freeze({
+  id: "LK-AIT-INTEREST-2025-04-01",
+  rate: 0.10,
+  effective_from: "2025-04-01",
+  verified_at: "2026-11-09",
+  reference: "IRD Circular SEC/2025/E/02",
+  source_url: "https://www.ird.gov.lk/en/publications/Circulars_Circulars/SEC_2025_E_02_E.pdf"
+});
+export const AIT_RATE = AIT_ASSUMPTION.rate;
+
+const KNOWN_SCHEDULE_LIMIT = 100_000;
+/** Payment dates by term, payout interval and start day. Products of many banks share them. */
+const knownSchedules = new Map();
+
+/** Every payment date of a periodic deposit, ending with its maturity. */
+function paymentDates(start, period, payoutPeriod) {
+  const key = period + "|" + payoutPeriod + "|" + start.getTime();
+  const known = knownSchedules.get(key);
+  if (known) return known;
+  const maturity = addPeriod(start, period), dates = [];
+  for (let step = 1; ; step++) {
+    const date = addPeriod(start, payoutPeriod, step);
+    if (date >= maturity) break;
+    dates.push(date);
+  }
+  dates.push(maturity);
+  if (knownSchedules.size >= KNOWN_SCHEDULE_LIMIT) knownSchedules.clear();
+  knownSchedules.set(key, dates);
+  return dates;
+}
 
 export class Account {
-  constructor({ id, bank_id = "", bank_key = "", label = "", balance = 0, supports_efd = true }) {
+  constructor({ id, bank_id = "", bank_key = "", label = "", balance = 0, supports_efd = true, efd_only = false }) {
     if (!String(id ?? "").trim()) throw new TypeError("Account id is required.");
     if (typeof supports_efd !== "boolean") throw new TypeError("supports_efd must be a boolean.");
+    if (typeof efd_only !== "boolean") throw new TypeError("efd_only must be a boolean.");
+    if (efd_only && !supports_efd) throw new TypeError("efd_only requires supports_efd to be true.");
     if (!Number.isFinite(balance) || balance < 0) throw new RangeError("Account balance must be finite and non-negative.");
     this.id = String(id);
     this.bank_id = bank_id;
@@ -17,9 +48,10 @@ export class Account {
     this.label = label || `${(bank_key || bank_id).replace(/\b\w/g, c => c.toUpperCase())} Account`;
     this.balance = balance;
     this.supports_efd = supports_efd;
+    this.efd_only = efd_only;
   }
   get bank_identity() { return this.bank_id || this.bank_key; }
-  canUseOption(option) { return !option.is_efd || this.supports_efd; }
+  canUseOption(option) { return option.is_efd ? this.supports_efd : !this.efd_only; }
 }
 
 export class TransferFeeConfig {
@@ -40,11 +72,20 @@ export class TransferFeeConfig {
 }
 
 export class FDOption {
-  constructor({ label, period_str, annual_rate, min_amount = 25000, payout_type = CUMULATIVE, payout_period_str = "", bank_key = "", is_efd = false, bank_id = "", customer_segment = "general", min_age = null, max_age = null, min_age_inclusive = true, max_age_inclusive = true, guardian_required = null }) {
-    this.label = label;
-    this.period_str = period_str;
-    this.annual_rate = annual_rate;
-    this.min_amount = min_amount;
+  constructor({ label, period_str, annual_rate, min_amount = 25000, min_amount_assumed = false, payout_type = CUMULATIVE, payout_period_str = "", bank_key = "", is_efd = false, bank_id = "", customer_segment = "general", min_age = null, max_age = null, min_age_inclusive = true, max_age_inclusive = true, guardian_required = null, source_url = "", source_effective_date = "", source_type = "", source_notes = "" }) {
+    this.label = String(label ?? "").trim();
+    if (!this.label) throw new TypeError("FD option label is required.");
+    this.period_str = String(period_str ?? "").trim();
+    this.annual_rate = Number(annual_rate);
+    if (annual_rate === "" || annual_rate === null || annual_rate === undefined ||
+        !Number.isFinite(this.annual_rate) || this.annual_rate < 0) {
+      throw new RangeError("FD annual_rate must be finite and non-negative.");
+    }
+    this.min_amount = Number(min_amount);
+    if (!Number.isFinite(this.min_amount) || this.min_amount < 0) {
+      throw new RangeError("FD min_amount must be finite and non-negative.");
+    }
+    this.min_amount_assumed = Boolean(min_amount_assumed);
     const aliases = { periodic: PERIODIC_INTEREST, monthly_interest: PERIODIC_INTEREST, emi: INSTALLMENT, lump: CUMULATIVE, maturity: CUMULATIVE };
     this.payout_type = aliases[String(payout_type).toLowerCase()] || String(payout_type).toLowerCase();
     if (![CUMULATIVE, PERIODIC_INTEREST, INSTALLMENT].includes(this.payout_type)) throw new RangeError(`Invalid payout type: ${payout_type}`);
@@ -62,8 +103,19 @@ export class FDOption {
     this.min_age_inclusive = Boolean(min_age_inclusive);
     this.max_age_inclusive = Boolean(max_age_inclusive);
     this.guardian_required = guardian_required === "" || guardian_required === undefined || guardian_required === null ? null : Boolean(guardian_required);
-    this.days = parsePeriodDays(period_str);
+    this.source_url = String(source_url ?? "").trim();
+    this.source_effective_date = String(source_effective_date ?? "").trim();
+    this.source_type = String(source_type ?? "").trim().toLowerCase();
+    this.source_notes = String(source_notes ?? "").trim();
+    this.days = parsePeriodDays(this.period_str);
+    if (!Number.isFinite(this.days) || this.days <= 0) {
+      throw new RangeError("FD tenor must be a positive period.");
+    }
     this.payout_period_days = payout_period_str ? parsePeriodDays(payout_period_str) : this.days;
+    if (this.payout_type !== CUMULATIVE &&
+        (!Number.isFinite(this.payout_period_days) || this.payout_period_days <= 0)) {
+      throw new RangeError("FD payout interval must be a positive period.");
+    }
   }
   get bank_identity() { return this.bank_id || this.bank_key; }
   get economic_terms_key() {
@@ -83,20 +135,14 @@ export class FDOption {
       return [{ date: maturity, amount: principal + calcInterest(principal, this.annual_rate, tenorDays, start, compound, actualLeapYear) }];
     }
     if (this.payout_type === PERIODIC_INTEREST) {
-      const flows = [];
-      let current = start;
-      for (let step = 1; ; step++) {
-        const payDate = addPeriod(start, this.payout_period_str, step);
-        if (payDate >= maturity) {
-          const days = daysBetween(current, maturity);
-          const interest = days > 0 ? calcInterest(principal, this.annual_rate, days, current, compound, actualLeapYear) : 0;
-          flows.push({ date: maturity, amount: principal + interest });
-          break;
-        }
-        flows.push({ date: payDate, amount: calcInterest(principal, this.annual_rate, daysBetween(current, payDate), current, compound, actualLeapYear) });
-        current = payDate;
-      }
-      return flows;
+      let current = parseISODate(start);
+      const dates = paymentDates(current, this.period_str, this.payout_period_str);
+      return dates.map((date, index) => {
+        const interest = calcInterest(principal, this.annual_rate, daysBetween(current, date), current, compound, actualLeapYear);
+        current = date;
+        // Dates are copied because the shared schedule must not change.
+        return { date: new Date(date), amount: index === dates.length - 1 ? principal + interest : interest };
+      });
     }
     const dates = [];
     for (let step = 1; ; step++) {
