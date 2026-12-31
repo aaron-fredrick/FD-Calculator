@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-30T04:53:20.475Z",
+  "generated_at": "2026-12-31T02:57:52.636Z",
   "start_date": "2026-11-05",
   "scenario": {
     "horizon_months": 42,
@@ -24,18 +24,18 @@
     "warmup_runs": 1,
     "measured_runs": 7,
     "durations_ms": [
-      32866.57,
-      31085.93,
-      27010.85,
-      25237.27,
-      28962.56,
-      33664.85,
-      26116.17
+      21907.41,
+      22191.01,
+      21453.11,
+      23248.83,
+      21981.43,
+      22296.38,
+      22665.01
     ],
-    "median_ms": 28962.56,
-    "p95_ms": 33664.85,
-    "min_ms": 25237.27,
-    "max_ms": 33664.85,
+    "median_ms": 22191.01,
+    "p95_ms": 23248.83,
+    "min_ms": 21453.11,
+    "max_ms": 23248.83,
     "financial_result_stable": true
   },
   "app_defaults": {
@@ -54,7 +54,7 @@
         "expanded_states": 0,
         "stop_reason": null,
         "optimality_proven": false,
-        "duration_ms": 581.2
+        "duration_ms": 314.87
       },
       {
         "sweep": "app_defaults",
@@ -64,7 +64,7 @@
         "expanded_states": 0,
         "stop_reason": null,
         "optimality_proven": false,
-        "duration_ms": 705.23
+        "duration_ms": 318.05
       },
       {
         "sweep": "app_defaults",
@@ -74,7 +74,7 @@
         "expanded_states": 0,
         "stop_reason": null,
         "optimality_proven": false,
-        "duration_ms": 655.36
+        "duration_ms": 370.87
       },
       {
         "sweep": "app_defaults",
@@ -84,7 +84,7 @@
         "expanded_states": 0,
         "stop_reason": null,
         "optimality_proven": false,
-        "duration_ms": 1093.91
+        "duration_ms": 410.9
       },
       {
         "sweep": "app_defaults",
@@ -94,7 +94,7 @@
         "expanded_states": 0,
         "stop_reason": null,
         "optimality_proven": false,
-        "duration_ms": 605.73
+        "duration_ms": 277.96
       }
     ]
   },
@@ -111,7 +111,7 @@
       "beam_pruned": 58201,
       "local_combination_pruned": 2754,
       "optimality_proven": false,
-      "duration_ms": 33394.49
+      "duration_ms": 6140.21
     },
     {
       "sweep": "beam_width",
@@ -125,7 +125,7 @@
       "beam_pruned": 116822,
       "local_combination_pruned": 3315,
       "optimality_proven": false,
-      "duration_ms": 64229.81
+      "duration_ms": 12102.11
     },
     {
       "sweep": "beam_width",
@@ -139,7 +139,7 @@
       "beam_pruned": 282994,
       "local_combination_pruned": 6267,
       "optimality_proven": false,
-      "duration_ms": 103910.65
+      "duration_ms": 21659.7
     },
     {
       "sweep": "beam_width",
@@ -153,7 +153,7 @@
       "beam_pruned": 387946,
       "local_combination_pruned": 19112,
       "optimality_proven": false,
-      "duration_ms": 133336.8
+      "duration_ms": 33152.91
     },
     {
       "sweep": "beam_width",
@@ -167,7 +167,7 @@
       "beam_pruned": 399874,
       "local_combination_pruned": 20552,
       "optimality_proven": false,
-      "duration_ms": 131872.39
+      "duration_ms": 36677.79
     },
     {
       "sweep": "local_branch_limit",
@@ -181,7 +181,7 @@
       "beam_pruned": 230764,
       "local_combination_pruned": 64890,
       "optimality_proven": false,
-      "duration_ms": 31121.65
+      "duration_ms": 21223.44
     },
     {
       "sweep": "local_branch_limit",
@@ -195,7 +195,7 @@
       "beam_pruned": 267808,
       "local_combination_pruned": 18391,
       "optimality_proven": false,
-      "duration_ms": 42590.71
+      "duration_ms": 20257.51
     },
     {
       "sweep": "local_branch_limit",
@@ -209,7 +209,7 @@
       "beam_pruned": 282994,
       "local_combination_pruned": 6267,
       "optimality_proven": false,
-      "duration_ms": 42901.02
+      "duration_ms": 21499.54
     },
     {
       "sweep": "local_branch_limit",
@@ -223,7 +223,7 @@
       "beam_pruned": 283510,
       "local_combination_pruned": 10821,
       "optimality_proven": false,
-      "duration_ms": 111460.8
+      "duration_ms": 22096.68
     },
     {
       "sweep": "local_branch_limit",
@@ -237,7 +237,7 @@
       "beam_pruned": 283798,
       "local_combination_pruned": 12549,
       "optimality_proven": false,
-      "duration_ms": 69928.46
+      "duration_ms": 22776.64
     },
     {
       "sweep": "decision_cap",
@@ -251,7 +251,7 @@
       "beam_pruned": 45854,
       "local_combination_pruned": 4968,
       "optimality_proven": false,
-      "duration_ms": 17100.82
+      "duration_ms": 5264.21
     },
     {
       "sweep": "decision_cap",
@@ -265,7 +265,7 @@
       "beam_pruned": 87924,
       "local_combination_pruned": 6267,
       "optimality_proven": false,
-      "duration_ms": 24880.94
+      "duration_ms": 8796.9
     },
     {
       "sweep": "decision_cap",
@@ -279,7 +279,7 @@
       "beam_pruned": 196532,
       "local_combination_pruned": 6267,
       "optimality_proven": false,
-      "duration_ms": 62250.77
+      "duration_ms": 16707.43
     },
     {
       "sweep": "decision_cap",
@@ -293,7 +293,7 @@
       "beam_pruned": 282994,
       "local_combination_pruned": 6267,
       "optimality_proven": false,
-      "duration_ms": 63246.95
+      "duration_ms": 21190.67
     },
     {
       "sweep": "decision_cap",
@@ -307,7 +307,7 @@
       "beam_pruned": 282994,
       "local_combination_pruned": 6267,
       "optimality_proven": false,
-      "duration_ms": 63174.71
+      "duration_ms": 21409.04
     }
   ]
 }
