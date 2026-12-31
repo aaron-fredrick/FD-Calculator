@@ -146,6 +146,15 @@ test("the insurance warning counts interest that has not been paid out yet", () 
     booking(600_000, "2027-01-01", "2028-01-01", [["2028-01-01", 673_000]]),
     booking(500_000, "2027-01-01", "2027-07-03", [["2027-07-03", 530_000]])
   ), /up to LKR 1,166,600\.00/);
+
+  // Installments return part of the deposit each time, so only the interest share adds to what is held.
+  const installments = principal => {
+    const option = new FDOption({ label: "Installments", period_str: "12m", annual_rate: 12, payout_type: "installment", payout_period_str: "1m" });
+    const start = day("2027-01-01");
+    return { account_id: id, principal, start, end: day("2028-01-01"), cash_flows: option.generateCashFlows(principal, start), option };
+  };
+  assert.equal(warning(installments(1_010_000)), undefined);
+  assert.match(warning(installments(1_095_000)), /up to LKR 1,105,950\.00/);
 });
 
 test("the shortlist keeps the best product for every term, payout and minimum", () => {
