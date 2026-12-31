@@ -107,7 +107,7 @@ test("results name the companies to open accounts with and warn above the insura
   const raw = scenario({ finance_companies: only("LK_LB_FINANCE") });
   raw.accounts.main.balance = 2_000_000;
   const large = run(await validated(raw));
-  assert.match(planSummary(large.result, large.reported).notices[1], /covers up to LKR 1,100,000 per person at each bank or finance company, including interest.*LB Finance PLC \(up to LKR 2,\d{3},\d{3}\.\d\d\)/);
+  assert.match(planSummary(large.result, large.reported).notices[1], /covers up to LKR 1,100,000 per person at each bank or finance company, including savings and interest.*LB Finance PLC \(up to LKR 2,\d{3},\d{3}\.\d\d\)/);
 
   const banks = run(await validated(scenario()));
   assert.deepEqual(planSummary(banks.result, banks.reported).notices, []);
@@ -155,6 +155,35 @@ test("the insurance warning counts interest that has not been paid out yet", () 
   };
   assert.equal(warning(installments(1_010_000)), undefined);
   assert.match(warning(installments(1_095_000)), /up to LKR 1,105,950\.00/);
+});
+
+test("the insurance warning counts savings at the same bank", async () => {
+  const bank = "LK_LB_FINANCE", other = "LK_COMMERCIAL_BANK_OF_CEYLON", day = text => new Date(text + "T00:00:00Z");
+  const deposit = {
+    account_id: "a", principal: 1_000_000, start: day("2027-01-01"), end: day("2028-01-01"),
+    cash_flows: [{ date: day("2027-07-01"), amount: 60_000 }, { date: day("2028-01-01"), amount: 1_060_000 }],
+    option: { annual_rate: 12, period_str: "12m", payout_type: "periodic_interest", payout_period_str: "6m" }
+  };
+  const event = (date, account_id, balance_after) => ({ event_type: "cash_flow", on_date: day(date), account_id, amount: 0, label: "", balance_after });
+  const warning = (accounts, ...events) => planSummary(
+    { bookings: [deposit], timeline: { 1: events }, end_date: day("2028-01-01"), contributed_capital: 0, net_interest_after_ait: 0, total_outflows_paid: 0, outstanding_liabilities: 0 },
+    { start: day("2027-01-01"), accounts, bank_registry: registry }
+  ).notices.find(notice => /insurance/.test(notice));
+  const own = [{ id: "a", bank_id: bank, balance: 1_000_000 }], opened = event("2027-01-01", "a", 0);
+
+  assert.equal(warning(own, opened, event("2027-07-01", "a", 0), event("2028-01-01", "a", 1_060_000)), undefined, "interest was moved away");
+  assert.match(warning(own, opened, event("2027-07-01", "a", 60_000), event("2028-01-01", "a", 1_120_000)), /up to LKR 1,120,000\.00/);
+  // A second account counts at the same bank, and not at another one.
+  const second = bank_id => [...own, { id: "b", bank_id, balance: 200_000 }];
+  assert.match(warning(second(bank), opened, event("2027-07-01", "a", 0)), /up to LKR 1,260,000\.00/);
+  assert.equal(warning(second(other), opened, event("2027-07-01", "a", 0)), undefined);
+
+  // The recorded balances agree with the finished simulation for every strategy.
+  for (const strategy of ["gaml", "greedy", "gss"]) {
+    const { result } = run(await validated(scenario({ strategy })));
+    const events = Object.values(result.timeline).flat().filter(item => item.balance_after >= 0);
+    assert.ok(Math.abs(events.at(-1).balance_after - result.accounts.main.balance) < 0.011, strategy);
+  }
 });
 
 test("the shortlist keeps the best product for every term, payout and minimum", () => {

@@ -45,7 +45,7 @@ Read the [strategy guide](/STRATEGIES) before comparing results. Outcomes depend
 **Your plan** starts with the answer: the balance you could have, or the date you could reach your goal. Goals without withdrawals are also compared with saving the same money without FDs.
 
 - Below it, the app says **which banks and companies the plan compared**. It then runs the plan again with every other bank that has rates, for up to 10 seconds, and tells you if one would leave you with more. It does not look at finance companies there; you can include those yourself.
-- **Warnings** appear when a minimum deposit is not published, or when one bank or company would hold more than deposit insurance covers.
+- **Warnings** appear when a minimum deposit is not published, or when one bank or company would hold more than deposit insurance covers, counting savings, FDs and interest earned so far.
 - **Your deposits** shows when each deposit opens and matures, coloured by account. Long plans show the first 12.
 - **What to do and when** lists each transfer and deposit by date, with its amount, rate and maturity date.
 - **Full breakdown** lists gross interest, AIT withheld, transfer fees and the other totals.
