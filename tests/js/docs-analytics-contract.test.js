@@ -16,7 +16,7 @@ test("documentation analytics is consent-gated and shared across every VitePress
   assert.match(component, /if \(!allow\) return/);
   assert.match(component, /dataLayer!\.push\(arguments\)/, "Tag Manager ignores gtag commands pushed as arrays");
   assert.doesNotMatch(component, /dataLayer!?\.push\(args\)/);
-  assert.match(component, /googletagmanager\.com\/gtm\.js/);
+  assert.match(component, /script\.src = `https:\/\/www\.googletagmanager\.com\/gtm\.js\?id=/);
   assert.match(component, /clarity\.ms\/tag/);
   assert.match(component, /page_path: window\.location\.pathname/);
   assert.match(component, /watch\(\(\) => route\.path/);
@@ -38,7 +38,7 @@ test("documentation analytics is consent-gated and shared across every VitePress
 
 test("small web notices and metric blocks do not render as nested cards", () => {
   const css = read("src/web/styles.css");
-  assert.match(css, /\.hint,[\s\S]*?\.catalog-status-mobile\s*\{\s*border: 0/);
+  assert.match(css, /\.hint,[\s\S]*?\.legal-callout\s*\{\s*border: 0/);
   assert.match(css, /\.legal-page \.legal-callout/);
 });
 

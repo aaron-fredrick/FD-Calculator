@@ -18,7 +18,9 @@ These were fixed after the audit. The findings below describe the app before the
 | UX-04 | Plans and reports mark assumed minimums. The real minimums are still missing |
 | DOC-01 | Light mode links in the docs use the darker blue |
 | UX-02 | A [rates page](https://aaron-fredrick.github.io/FD-Calculator/web/rates.html) compares every published rate, before and after tax, with the date each was checked |
-| Insurance | The warning covers banks as well as finance companies |
+| DOC-02 | A [common questions page](https://aaron-fredrick.github.io/FD-Calculator/web/questions.html) covers tax, safety, early withdrawal, loans, monthly income and joint FDs |
+| Tax rules | Checked again on 31 December 2026. [New rules](https://www.ird.gov.lk/en/publications/Circulars_Circulars/SEC_2026_E_01_E.pdf) from 1 April 2026 let one self-declaration cover later tax years. The facts below use the old rules |
+| Insurance | The warning covers savings, FDs and interest, at banks as well as finance companies |
 
 ## Summary
 

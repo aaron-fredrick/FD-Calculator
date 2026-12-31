@@ -134,10 +134,15 @@ test("production sitemap includes canonical app routes and excludes preview outp
   const robots = read("robots.txt");
 
   assert.match(docs, /FD_CAL_PREVIEW:-false.*!=.*true/);
-  assert.match(docs, /https:\/\/aaron-fredrick\.github\.io\/FD-Calculator\//);
-  assert.match(docs, /https:\/\/aaron-fredrick\.github\.io\/FD-Calculator\/web\//);
-  assert.match(docs, /https:\/\/aaron-fredrick\.github\.io\/FD-Calculator\/web\/privacy\.html/);
-  assert.match(docs, /https:\/\/aaron-fredrick\.github\.io\/FD-Calculator\/web\/terms\.html/);
+  const appRoutes = docs.match(/^for url in \(\r?\n([\s\S]*?)^\):/m)[1];
+  assert.deepEqual([...appRoutes.matchAll(/"([^"]+)"/g)].map(match => match[1]), [
+    "https://aaron-fredrick.github.io/FD-Calculator/",
+    "https://aaron-fredrick.github.io/FD-Calculator/web/",
+    "https://aaron-fredrick.github.io/FD-Calculator/web/rates.html",
+    "https://aaron-fredrick.github.io/FD-Calculator/web/questions.html",
+    "https://aaron-fredrick.github.io/FD-Calculator/web/privacy.html",
+    "https://aaron-fredrick.github.io/FD-Calculator/web/terms.html",
+  ]);
   assert.match(docs, /cp site\/sitemap\.xml/);
   assert.match(docs, /rm -f "\$output_dir\/docs\/sitemap\.xml"/);
   assert.match(robots, /^Allow: \/$/m);

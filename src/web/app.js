@@ -78,7 +78,7 @@ function renderSimulationMode(){
 }
 const primaryLabel=()=>simulationMode()==="goal"?"Goal account":"Consolidation account";
 const id=()=>Math.random().toString(36).slice(2,9),err=m=>{$("error").textContent=m;$("error").hidden=!m};
-function setCatalogStatus(message,state){for(const status of [$("catalog-status"),$("catalog-status-mobile")]){status.textContent=message;status.classList.remove("is-loading","is-ready","is-error");if(state)status.classList.add("is-"+state)}}
+function setCatalogStatus(message,state){const status=$("catalog-status");status.textContent=message;status.classList.remove("is-loading","is-ready","is-error");if(state)status.classList.add("is-"+state)}
 function setCatalogueReady(ready){const form=$("scenario-form");form.setAttribute("aria-busy",String(!ready));form.querySelectorAll("input,select,button").forEach(control=>{control.disabled=!ready});$("import-config").disabled=!ready;$("export-config").disabled=!ready}
 function clearFieldErrors(){
  const notes=[...document.querySelectorAll(".field-error")];
@@ -106,6 +106,7 @@ function markField(el,message){
  if(!describedBy.includes(note.id))describedBy.push(note.id);
  el.setAttribute("aria-describedby",describedBy.join(" "));
  label.append(note);
+ const disclosure=el.closest("details");if(disclosure)disclosure.open=true;
  el.focus({preventScroll:true});
  scrollElementIntoView(el,{block:"center"});
 }
@@ -496,6 +497,8 @@ $("start-date").addEventListener("change",()=>{if(simulationMode()!=="scoped")fo
  };
  $("cancel-run").onclick=()=>{if(S.workerRunner.cancel("Cancelled by user."))$("simulation-status").textContent="Cancelling simulation…"};
  window.addEventListener("pagehide",()=>{S.workerRunner.cancel("Page is closing.");S.comparisonRunner.cancel("Page is closing.");stopElapsedTimer()},{once:true});
+ /* The browser can only point at an invalid field that is visible. */
+ $("scenario-form").addEventListener("invalid",e=>{const disclosure=e.target.closest("details");if(disclosure)disclosure.open=true},true);
  $("export-config").onclick=()=>{try{exportRaw()}catch(e){err(e.message)}};$("import-config").onclick=()=>$("config-file").click();$("config-file").onchange=async e=>{let f=e.target.files?.[0];if(!f)return;try{let x=validateConfigurationShape(JSON.parse(await f.text()));if((x.strategy??"absolute")==="absolute")throw Error("Absolute R is CLI-only. Select Greedy or Absolute R+ in the CLI configuration before importing into the browser.");const options=await getOptions(scenarioBankIds(x,S.banks,S.index));validateConfiguration(x,{bankRegistry:S.banks,bankKeyById:S.keys,options,today:today()});applyConfig(x);saveDraft()}catch(ex){showError(ex.message||String(ex),"Import failed: "+(ex.message||String(ex)))}e.target.value=""};
 }
 setupPrivacyControls();
