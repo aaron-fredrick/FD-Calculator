@@ -146,14 +146,39 @@ function valueBefore(date, booking) {
   return 0;
 }
 
-/** The most these deposits hold together at any time. Their value only falls when one pays out, so those days decide. */
-function mostHeld(bookings) {
-  const payouts = new Set(bookings.flatMap(booking => booking.cash_flows.map(flow => dayOf(flow.date))));
-  return Math.max(...[...payouts].map(date => bookings.reduce((sum, booking) => sum + valueBefore(date, booking), 0)));
+/** Savings in every account at the end of each day something happens, starting from the opening balances. */
+function dailySavings(timeline, accounts, last) {
+  const days = [{ date: "", savings: new Map(accounts.map(account => [account.id, Number(account.balance) || 0])) }];
+  const events = Object.values(timeline).flat().map(event => ({ date: dayOf(event.on_date), event }))
+    .filter(({ date, event }) => date <= last && event.balance_after >= 0)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  for (const { date, event } of events) {
+    if (days.at(-1).date !== date) days.push({ date, savings: new Map(days.at(-1).savings) });
+    days.at(-1).savings.set(event.account_id, event.balance_after);
+  }
+  return days;
+}
+
+/**
+ * The most one bank holds at any time: savings, deposits and interest earned so far.
+ * Savings only change on event days and deposits only grow in between, so the moment before each event, and before the plan ends, decides.
+ * Money collected on the last day is left out, because the plan is over by then.
+ */
+function mostHeld(accountIds, bookings, days, last) {
+  const own = bookings.filter(booking => accountIds.has(booking.account_id));
+  const moments = [...new Set([last, ...days.slice(1).map(day => day.date), ...own.flatMap(booking => booking.cash_flows.map(flow => dayOf(flow.date)))])].sort();
+  let most = 0, index = 0;
+  for (const date of moments) {
+    while (index + 1 < days.length && days[index + 1].date < date) index++;
+    if (index === 0 && days[1]?.date === date) continue; // Money may leave on the first day, so its opening balance does not count.
+    const savings = [...accountIds].reduce((sum, id) => sum + (days[index].savings.get(id) ?? 0), 0);
+    most = Math.max(most, savings + own.reduce((sum, booking) => sum + valueBefore(date, booking), 0));
+  }
+  return most;
 }
 
 /** What to know before following the plan: new accounts, unknown minimums and the insurance limit. */
-function planNotices(bookings, config) {
+function planNotices(bookings, config, days, last) {
   const registry = config.bank_registry ?? {};
   const held = new Map();
   for (const booking of bookings) {
@@ -169,11 +194,13 @@ function planNotices(bookings, config) {
   if (assumed.length) notices.push("The minimum deposit is not published for some FDs in this plan at " + listed(assumed) +
     ". FD Cal assumes LKR " + ASSUMED_MINIMUM.toLocaleString("en-LK") + ". Check the real minimum before you move money there.");
 
-  const over = [...held].map(([bank, list]) => ({ name: registry[bank].name, most: mostHeld(list) }))
+  const accountsAt = new Map();
+  for (const { id, bank_id } of config.accounts) if (registry[bank_id]) accountsAt.set(bank_id, new Set([...(accountsAt.get(bank_id) ?? []), id]));
+  const over = [...accountsAt].map(([bank, ids]) => ({ name: registry[bank].name, most: mostHeld(ids, bookings, days, last) }))
     .filter(item => item.most > DEPOSIT_INSURANCE_LIMIT + EPS)
     .map(item => item.name + " (up to LKR " + amount(item.most) + ")");
   if (over.length) notices.push("Deposit insurance covers up to LKR " + DEPOSIT_INSURANCE_LIMIT.toLocaleString("en-LK") +
-    " per person at each bank or finance company, including interest earned so far. This plan goes above that at " + listed(over) + ".");
+    " per person at each bank or finance company, including savings and interest earned so far. This plan goes above that at " + listed(over) + ".");
   return notices;
 }
 
@@ -216,5 +243,5 @@ export function planSummary(result, config) {
     text: "Leave your money where it is",
     detail: "There is nothing to open or move until " + plainDate(steps[0].date) + "."
   }] });
-  return { headline: headline(result, config), scope: scope(config), notices: planNotices(planned, config), deposits, steps };
+  return { headline: headline(result, config), scope: scope(config), notices: planNotices(planned, config, dailySavings(result.timeline, config.accounts, last), last), deposits, steps };
 }
