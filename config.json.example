@@ -10,7 +10,8 @@
       "bank_id": "LK_COMMERCIAL_BANK_OF_CEYLON",
       "label": "Example savings account",
       "balance": 0,
-      "supports_efd": false
+      "supports_efd": false,
+      "efd_only": false
     }
   },
   "consolidation_account_id": "example_account",

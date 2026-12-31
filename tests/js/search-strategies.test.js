@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Account, FDOption, TransferFeeConfig } from "../../src/core/models.js";
+import { EventType } from "../../src/core/events.js";
 import { AbsoluteStrategy } from "../../src/strategies/absolute.js";
 import { AbsolutePlusStrategy } from "../../src/strategies/absolute-plus.js";
 import { GreedyStrategy } from "../../src/strategies/greedy.js";
+import { GSSStrategy } from "../../src/strategies/gss.js";
 import { SimulationEngine } from "../../src/core/simulation.js";
 import { compareScopedResults, searchStateKey } from "../../src/strategies/search-strategy-base.js";
 
@@ -126,6 +128,21 @@ test("search strategies never place an eFD in an account without eFD capability"
   assert.ok(result.bookings.filter(booking => booking.option.is_efd).every(booking => efdEligible.has(booking.account_id)));
 });
 
+test("Absolute+ stops at a cooperative time budget and retains the Greedy baseline", () => {
+  const input = scenario();
+  const greedy = run(new GreedyStrategy({ ait_enabled: true }), input);
+  let now = 0;
+  const bounded = run(new AbsolutePlusStrategy({
+    ait_enabled: true, beam_width: 8, max_local_branches: 4,
+    max_decisions: null, time_limit_ms: 2, clock: () => ++now
+  }), input);
+  assert.equal(bounded.search_diagnostics.budget_stopped, true);
+  assert.equal(bounded.search_diagnostics.budget_stop_reason, "time_limit");
+  assert.equal(bounded.search_diagnostics.time_budget_ms, 2);
+  assert.equal(bounded.optimality_proven, false);
+  assert.ok(bounded.final_value >= greedy.final_value - 0.01);
+});
+
 test("Absolute+ marks a search that reaches its configured state cap as unproven", () => {
   const result = run(new AbsolutePlusStrategy({ beam_width: 8, max_local_branches: 4, max_decisions: 1 }), scenario());
   assert.equal(result.search_diagnostics.expanded_states, 1);
@@ -171,7 +188,7 @@ test("scoped selection compares finance first and only replaces Greedy on a stra
       main: { id: "main", balance: value, bank_identity: "BANK_A" }
     },
     bookings: Array.from({ length: bookings }, () => ({})),
-    timeline: transfers ? { events: Array.from({ length: transfers * 2 }, () => ({ type: "transfer" })) } : {}
+    timeline: transfers ? { events: Array.from({ length: transfers * 2 }, () => ({ event_type: EventType.TRANSFER })) } : {}
   });
 
   const greedy = result({ value: 100, outstanding: 5, bookings: 2, transfers: 1 });
@@ -185,6 +202,8 @@ test("scoped selection compares finance first and only replaces Greedy on a stra
   assert.equal(compareScopedResults(equalBaseline, equalBaseline, context), 0);
   assert.equal(compareScopedResults(result({ value: 100, bookings: 1 }), equalBaseline, context), 1);
   assert.equal(compareScopedResults(result({ value: 100, bookings: 3, transfers: 1 }), equalBaseline, context), -1);
+  assert.equal(compareScopedResults(result({ value: 100, bookings: 2 }), equalBaseline, context), 1,
+    "fewer transfers must win an otherwise equal comparison");
   assert.equal(compareScopedResults({ valid: false }, equalBaseline, context), -1);
   assert.equal(compareScopedResults(equalBaseline, { valid: false }, context), 1);
 });
@@ -248,4 +267,71 @@ test("Absolute+ preserves earlier budget-checkpoint incumbents as the decision c
   assert.equal(lowerBudget.search_diagnostics.budget_frontier_checkpoints, 1);
   assert.equal(higherBudget.search_diagnostics.budget_frontier_checkpoints, 2);
   assert.ok(higherBudget.final_value >= lowerBudget.final_value - 0.01);
+});
+
+test("every strategy books only eFDs for an eFD-only account, even when a standard FD pays more", () => {
+  const accounts = [
+    new Account({ id: "efd-only", bank_id: "BANK_A", bank_key: "bank_a", balance: 50000, efd_only: true }),
+    new Account({ id: "standard", bank_id: "BANK_A", bank_key: "bank_a", balance: 50000, supports_efd: false })
+  ];
+  const options = [
+    new FDOption({ label: "A standard", bank_id: "BANK_A", bank_key: "bank_a", period_str: "30d", annual_rate: 12, min_amount: 25000 }),
+    new FDOption({ label: "A eFD", bank_id: "BANK_A", bank_key: "bank_a", period_str: "30d", annual_rate: 9, min_amount: 25000, is_efd: true })
+  ];
+  for (const strategy of [
+    new GreedyStrategy({ ait_enabled: true }), new GSSStrategy({ ait_enabled: true }),
+    new AbsoluteStrategy({ ait_enabled: true }),
+    new AbsolutePlusStrategy({ beam_width: 16, max_local_branches: 16, ait_enabled: true })
+  ]) {
+    // A high transfer fee keeps each balance in its own account.
+    const result = run(strategy, {
+      options, start: "2026-01-01", end: "2026-02-01", inflow_schedule: {}, accounts,
+      inflow_account_id: "efd-only", fee_config: new TransferFeeConfig({ same_bank_fee: 5000 }),
+      consolidation_account_id: "efd-only", outflow_schedule: {}
+    });
+    const booked = id => result.bookings.filter(booking => booking.account_id === id).map(booking => booking.option.is_efd);
+    assert.ok(booked("efd-only").length && booked("efd-only").every(Boolean), strategy.constructor.name);
+    assert.ok(booked("standard").length && !booked("standard").some(Boolean), strategy.constructor.name);
+    assert.equal(result.accounts["efd-only"].efd_only, true);
+  }
+});
+
+test("Absolute+ adopts the GSS plan only when it is worth more than its own and Greedy's", () => {
+  const input = () => ({
+    options: [["90d", 6.5, 30000], ["30d", 10, 40000]].map(([period_str, annual_rate, min_amount]) =>
+      new FDOption({ label: period_str, bank_id: "BANK_A", bank_key: "bank_a", period_str, annual_rate, min_amount })),
+    start: "2026-01-01", end: "2027-01-15",
+    accounts: [new Account({ id: "main", bank_id: "BANK_A", bank_key: "bank_a", balance: 50000 })],
+    inflow_account_id: "main", consolidation_account_id: "main",
+    inflow_schedule: { "2026-06-01": { main: 30000 } }, outflow_schedule: {}, fee_config: new TransferFeeConfig()
+  });
+  const greedy = run(new GreedyStrategy(), input());
+  const gss = run(new GSSStrategy(), input());
+  assert.ok(gss.final_value > greedy.final_value + 1);
+
+  // The tightest limits prune the better path, so only GSS finds it.
+  const limited = run(new AbsolutePlusStrategy({ beam_width: 1, max_local_branches: 1, max_decisions: 1 }), input());
+  assert.equal(limited.search_diagnostics.result_selection.selected, "GSS");
+  assert.equal(limited.strategy_name, "Absolute R+");
+  assert.equal(limited.optimality_proven, false);
+  assert.ok(Math.abs(limited.final_value - gss.final_value) < 0.01);
+
+  // A slow GSS check uses up the search time instead of running past the limit.
+  const timed = readings => {
+    let index = 0;
+    return run(new AbsolutePlusStrategy({
+      time_limit_ms: 15, clock: () => readings[Math.min(index++, readings.length - 1)]
+    }), input());
+  };
+  const slowGss = timed([0, 0, 0, 10, 10]);
+  assert.equal(slowGss.search_diagnostics.budget_stop_reason, "time_limit");
+  assert.equal(slowGss.search_diagnostics.expanded_states, 0);
+  assert.equal(slowGss.search_diagnostics.result_selection.selected, "GSS");
+  // When Greedy is already slow, GSS is skipped.
+  const slowGreedy = timed([0, 5, 5, 25]);
+  assert.equal(slowGreedy.search_diagnostics.result_selection.selected, "Greedy");
+
+  const full = run(new AbsolutePlusStrategy(), input());
+  assert.ok(full.final_value >= gss.final_value - 0.01);
+  assert.notEqual(full.search_diagnostics.result_selection.selected, "GSS");
 });

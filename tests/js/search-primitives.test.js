@@ -28,17 +28,18 @@ test("pending flows merge by date and account deterministically", () => {
   ]);
 });
 
-test("dominance pruning preserves different payout timing and eFD alternatives", () => {
+test("dominance pruning only removes products with the same tenor and payout timing", () => {
   const make = (label, days, rate, minimum, payout = "cumulative", interval = "") => ({
     label, days, annual_rate: rate, min_amount: minimum,
     payout_type: payout, payout_period_str: interval,
     bank_identity: "BANK_A", is_efd: false,
   });
   const short = make("short", 90, 10, 25000);
-  const dominated = make("dominated", 180, 9, 25000);
+  const longer = make("longer", 180, 9, 25000);
+  const dominated = make("dominated", 180, 8, 25000);
   const monthly = make("monthly", 180, 9, 25000, "periodic_interest", "1 month");
-  const result = pruneDominatedOptions([short, dominated, monthly]);
-  assert.deepEqual(result.map(option => option.label), ["short", "monthly"]);
+  const result = pruneDominatedOptions([short, longer, dominated, monthly]);
+  assert.deepEqual(result.map(option => option.label), ["short", "longer", "monthly"]);
 });
 
 test("beam selection reserves root diversity and then fills by score", () => {

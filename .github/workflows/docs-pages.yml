@@ -30,6 +30,8 @@ jobs:
       - name: Run the Scoped Range strategy matrix
         shell: bash
         run: set -o pipefail && node scripts/strategy-sensitivity.js | tee scoped-range-benchmark-output.txt
+      - name: Run the savings goal and ongoing growth benchmarks
+        run: node scripts/planning-modes-benchmark.js
       - name: Validate Scoped Range observations
         run: |
           node --input-type=module <<'NODE'
@@ -61,7 +63,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: scoped-range-benchmark-data
-          path: docs/strategies/benchmarks/results.json
+          path: |
+            docs/strategies/benchmarks/results.json
+            docs/strategies/benchmarks/goal-results.json
+            docs/strategies/benchmarks/growth-results.json
           if-no-files-found: error
           retention-days: 1
 

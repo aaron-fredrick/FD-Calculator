@@ -40,6 +40,9 @@ test("each benchmark-backed docs page runs its own benchmark on every main push"
   assert.match(docs, /scoped-range-benchmark:/);
   assert.match(docs, /name: Scoped Range page benchmark/);
   assert.match(docs, /node scripts\/strategy-sensitivity\.js/);
+  assert.match(docs, /node scripts\/planning-modes-benchmark\.js/);
+  assert.match(docs, /benchmarks\/goal-results\.json/);
+  assert.match(docs, /benchmarks\/growth-results\.json/);
   assert.match(docs, /scoped-range-benchmark-data/);
   assert.match(docs, /absolute-r-plus-benchmark:/);
   assert.match(docs, /name: Absolute R\+ page benchmark/);
@@ -83,4 +86,61 @@ test("component build scripts consume generated data without fingerprint publica
   assert.match(validator, /15 Absolute R\+ parameter observations/);
   assert.match(preservation, /last successful/);
   assert.doesNotMatch(preservation, /validate-scoped-benchmark-data/);
+});
+
+
+test("dev preview publishes web and docs independently and remains path-isolated", () => {
+  const pages = read(".github/workflows/pages.yml");
+  const web = read(".github/workflows/dev-web-pages.yml");
+  const webBuild = read("scripts/build-web-site.sh");
+  const docs = read(".github/workflows/dev-docs-pages.yml");
+
+  assert.match(pages, /dev_pages-preview-artifact/);
+  assert.match(pages, /dev_pages-web-artifact/);
+  assert.match(pages, /dev_pages-docs-artifact/);
+  assert.match(pages, /mkdir -p site\/dev/);
+  assert.match(pages, /dev_pages-deploy-state/);
+  assert.match(pages, /site\/dev\/web\/index\.html/);
+  assert.match(pages, /site\/dev\/docs\/index\.html/);
+
+  assert.match(web, /branches: \[dev\]/);
+  assert.match(web, /FD_CAL_PREVIEW: "true"/);
+  assert.match(web, /name: dev_web-site/);
+  assert.match(web, /dev_pages-web-artifact/);
+  assert.match(web, /noindex,nofollow/);
+  assert.match(webBuild, /web\/privacy\.html/);
+  assert.match(webBuild, /web\/terms\.html/);
+  assert.doesNotMatch(web, /strategy-sensitivity\.js|gaml-sensitivity\.js|docs\/strategies\/benchmarks/);
+
+  assert.match(docs, /branches: \[dev\]/);
+  assert.match(docs, /FD_CAL_PREVIEW: "true"/);
+  assert.match(docs, /dev_scoped-range-benchmark-data/);
+  assert.match(docs, /dev_absolute-r-plus-benchmark-data/);
+  assert.match(docs, /name: dev_docs-site/);
+  assert.match(docs, /dev_pages-docs-artifact/);
+  assert.match(docs, /noindex,nofollow/);
+  assert.match(docs, /dev-preview-artifact-publish/);
+
+  assert.match(web, /dev-preview-artifact-publish/);
+  assert.match(web, /Refresh the combined dev preview compatibility artifact/);
+  assert.match(docs, /Refresh the combined dev preview compatibility artifact/);
+  assert.doesNotMatch(web, /needs\.publish\.outputs\.published/);
+  assert.doesNotMatch(docs, /needs\.publish\.outputs\.published/);
+});
+
+
+test("production sitemap includes canonical app routes and excludes preview output", () => {
+  const docs = read("scripts/build-docs-site.sh");
+  const robots = read("robots.txt");
+
+  assert.match(docs, /FD_CAL_PREVIEW:-false.*!=.*true/);
+  assert.match(docs, /https:\/\/aaron-fredrick\.github\.io\/FD-Calculator\//);
+  assert.match(docs, /https:\/\/aaron-fredrick\.github\.io\/FD-Calculator\/web\//);
+  assert.match(docs, /https:\/\/aaron-fredrick\.github\.io\/FD-Calculator\/web\/privacy\.html/);
+  assert.match(docs, /https:\/\/aaron-fredrick\.github\.io\/FD-Calculator\/web\/terms\.html/);
+  assert.match(docs, /cp site\/sitemap\.xml/);
+  assert.match(docs, /rm -f "\$output_dir\/docs\/sitemap\.xml"/);
+  assert.match(robots, /^Allow: \/$/m);
+  assert.doesNotMatch(robots, /^Disallow: \/FD-Calculator\/dev\/$/m);
+  assert.match(robots, /^Sitemap: https:\/\/aaron-fredrick\.github\.io\/FD-Calculator\/sitemap\.xml$/m);
 });

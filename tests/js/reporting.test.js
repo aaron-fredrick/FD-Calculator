@@ -81,6 +81,9 @@ test("cash movement chart uses stable event-specific colors and separates FD pri
     inflow_summaries: [], outflow_summaries: [], bank_registry: { BANK_A: { name: "Bank A" } }
   };
   const html = generateHtmlReport(result, config);
+  assert.match(html, /<th scope="col">/, "report data tables must expose column headers to assistive technology");
+  assert.ok(html.includes(".collapsible-table:not([open])>.table-wrap{display:block!important}"), "collapsed report tables must expand for printing");
+  assert.ok(html.includes(".table-wrap table,table{width:100%!important;min-width:0!important"), "print tables must release screen minimum widths");
   const json = html.match(/<script id="fd-report-data" type="application\/json">([\s\S]*?)<\/script>/)?.[1];
   assert.ok(json, "report should embed chart data");
   const flows = JSON.parse(json).cashflows;
@@ -127,7 +130,7 @@ test("cash movement chart exposes cursor-anchored wheel zoom and reset controls"
   assert.ok(html.includes("const nextRadius=clamp(v.yMax*factor,minRadius,maxAbs)"));
   assert.ok(html.includes("state.yMin=-nextRadius;state.yMax=nextRadius"));
   assert.ok(html.includes("const yRadius=state.yMax==null?maxAbs:clamp(state.yMax,minRadius,maxAbs)"));
-  assert.ok(html.includes('isZero?"#a8bacd"'));
+  assert.ok(html.includes('isZero?fdTheme.css("control-border")'));
   assert.ok(!html.includes("const range=v.yMax-v.yMin,anchor="));
   assert.ok(html.includes("Reset view"));
   assert.ok(html.includes("chart-zoom-controls"));
@@ -148,13 +151,24 @@ test("report layout, decision accents, maturity colors and chart hover controls 
     account_id: "main", bank_id: "BANK_A", principal: 500, total_interest: 50,
     start: "2026-11-04", end: "2027-11-04", payout_type: "cumulative",
     cash_flows: [{ date: "2027-11-04", amount: 550 }],
-    option: { label: "Bank A FD", bank_identity: "BANK_A", annual_rate: 10 }
+    option: {
+      label: "Bank A FD", bank_identity: "BANK_A", annual_rate: 10,
+      period_str: "1 year", is_efd: false,
+      source_url: "https://bank.example/rates?product=fd&type=standard",
+      source_effective_date: "2026-10-01", source_type: "direct",
+      source_notes: "Official rate table; <do not assume> current availability.",
+      applyAITToCashFlows: (principal, flows) => flows
+    }
   };
   const result = {
-    strategy_name: "Test", start_date: "2026-11-04", end_date: "2026-11-05",
+    strategy_name: "Absolute R+", search_diagnostics: { result_selection: { selected: "Greedy", completion_mode: "greedy_fallback" } }, start_date: "2026-11-04", end_date: "2026-11-05",
     timeline: {
-      20261104: [{ event_type: "inflow", on_date: "2026-11-04", amount: 100,
-        account_id: "main", balance_after: 1100, label: "Deposit" }]
+      20261104: [
+        { event_type: "inflow", on_date: "2026-11-04", amount: 100,
+          account_id: "main", balance_after: 1100, label: "Deposit" },
+        { event_type: "booking", on_date: "2026-11-04", amount: -500,
+          account_id: "main", balance_after: 600, booking_ref: "FD-0001", label: "Booking FD-0001" }
+      ]
     },
     accounts: { main: account }, bookings: [booking], total_interest: 50,
     ait_withheld: 0, total_transfer_fees: 0, net_interest: 50, final_value: 1150,
@@ -168,11 +182,27 @@ test("report layout, decision accents, maturity colors and chart hover controls 
     inflow_summaries: [], outflow_summaries: [], bank_registry: { BANK_A: { name: "Bank A" } }
   };
   const html = generateHtmlReport(result, config);
+  assert.match(html, /<strong>Absolute R\+<\/strong><p>Executed path: Greedy fallback<\/p>/, "report must distinguish the requested optimiser from the greedy fallback actually replayed");
   const json = html.match(/<script id="fd-report-data" type="application\/json">([\s\S]*?)<\/script>/)?.[1];
   assert.ok(json, "report should embed chart data");
   const charts = JSON.parse(json);
   assert.equal(charts.maturities[0].color, charts.fd_principal[0].color);
-  assert.match(html, /style="--decision-color:rgb\(130,170,255\)"/);
+  assert.match(html, /style="--decision-color:rgb\(\d+,\d+,\d+\)"/);
+  assert.ok(html.includes('href="https://bank.example/rates?product=fd&amp;type=standard" target="_blank" rel="noopener noreferrer">Open source</a>'));
+  assert.match(html, /Source effective date/);
+  assert.ok(html.includes("Official rate table; &lt;do not assume&gt; current availability."));
+  const unsafeHtml = generateHtmlReport({
+    ...result,
+    bookings: [{ ...booking, option: { ...booking.option, source_url: "javascript:alert(1)" } }]
+  }, config);
+  assert.doesNotMatch(unsafeHtml, /href="javascript:/);
+  const consoleText = formatSimulation(result, config, "scenario.json", "fd_options.csv", {
+    color: false, showEventTimeline: false, showBookingLedger: true
+  });
+  assert.match(consoleText, /Source: direct bank source/);
+  assert.match(consoleText, /effective date: 2026-10-01/);
+  assert.ok(consoleText.includes("https://bank.example/rates"));
+  assert.match(consoleText, /Source notes: Official rate table/);
   assert.ok(html.includes("min(100%,150px)"), "overview tiles should use a compact responsive minimum width");
   assert.ok(html.includes("var(--decision-color,var(--blue))"), "decision accent should use event-derived color");
   assert.ok(html.includes("const candidates=[[8,8],[maxX,8],[8,maxY],[maxX,maxY]]"), "hover detail should choose a corner away from the pointer");
@@ -226,4 +256,20 @@ test("report eligibility summary describes bank catalogue conditions without cla
     "Senior-citizen product · minimum age > 60; maximum age ≤ 100; parent/guardian required"
   );
   assert.match(formatProductEligibility({ customer_segment: "minor" }), /no age conditions recorded in catalogue/);
+});
+
+test("standalone report includes selected-bank source status and honest review-date fallback", () => {
+  const result = new SimResult({
+    strategy_name: "Greedy", total_principal: 1000, end_date: "2026-02-01",
+    accounts: { main: { id: "main", label: "Main", bank_id: "BANK_A", bank_key: "bank_a", balance: 1000 } },
+    timeline: {}, bookings: []
+  });
+  const html = generateHtmlReport(result, {
+    start: new Date("2026-01-01"), end: new Date("2026-02-01"),
+    bank_registry: { BANK_A: { name: "Bank A" } },
+    bank_dataset_registry: { BANK_A: { research_status: "populated_secondary", dataset_reviewed_at: "" } }
+  });
+  assert.match(html, /Selected-bank source status/);
+  assert.match(html, /Secondary source/);
+  assert.match(html, /Review date not recorded/);
 });

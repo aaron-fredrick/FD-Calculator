@@ -3,8 +3,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 const sourcePath = new URL("../src/brand/tokens.css", import.meta.url);
 const outputPath = new URL("../src/brand/report-tokens.js", import.meta.url);
 const source = readFileSync(sourcePath, "utf8");
-const root = source.match(/:root\s*\{[\s\S]*?\}/)?.[0];
-if (!root) throw new Error("Could not find the canonical :root token block in src/brand/tokens.css.");
+const dark = source.match(/:root\s*\{[\s\S]*?\}/)?.[0];
+const light = source.match(/:root\[data-theme="light"\]\s*\{[\s\S]*?\}/)?.[0];
+if (!dark || !light) throw new Error("Could not find the dark and light token blocks in src/brand/tokens.css.");
+const root = (dark + "\n" + light).replace(/\r\n/g, "\n");
 
 const generated = "// Generated from src/brand/tokens.css by scripts/generate-report-tokens.js.\nexport const REPORT_BRAND_TOKENS = " + JSON.stringify(root) + ";\n";
 if (process.argv.includes("--check")) {

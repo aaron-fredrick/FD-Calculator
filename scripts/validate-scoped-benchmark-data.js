@@ -33,7 +33,7 @@ const sequence = (count, step, start = 0) => Array.from({ length: count }, (_, i
 
 assert.deepEqual(values("horizon_months"), sequence(21, 3));
 assert.deepEqual(values("inflow_monthly_amount_lkr"), sequence(21, 10000));
-assert.deepEqual(values("outflow_monthly_amount_lkr"), sequence(21, 10000));
+assert.deepEqual(values("outflow_monthly_amount_lkr"), sequence(21, 3000));
 assert.deepEqual(values("inflow_duration_months"), sequence(12, 1, 1));
 assert.deepEqual(values("outflow_duration_months"), sequence(12, 1, 1));
 
@@ -61,6 +61,13 @@ for (const row of rows.filter(row =>
   assert.ok(Number.isFinite(row.outflow_scheduled_total), "Scheduled outflows must be reported separately.");
 }
 
+for (const category of ["outflow_monthly_amount_lkr", "outflow_duration_months"]) {
+  const sweep = rows.filter(row => row.category === category);
+  assert.ok(sweep.every(row => row.capital === 1500000), category + " must use the larger outflow portfolio.");
+  const affordable = new Set(sweep.filter(row => row.valid).map(row => row.value)).size;
+  assert.ok(affordable * 2 > new Set(sweep.map(row => row.value)).size, category + " must be affordable at most points.");
+}
+
 const searchResultsPath = new URL("../docs/strategies/benchmarks/gaml-search-results.json", import.meta.url);
 const searchResults = JSON.parse(readFileSync(searchResultsPath, "utf8"));
 assert.ok(searchResults && typeof searchResults === "object", "Absolute R+ search results must be valid JSON.");
@@ -72,7 +79,7 @@ assert.deepEqual(searchResults.baseline, {
   max_decisions: 5000
 });
 assert.match(searchResults.start_date, /^\d{4}-\d{2}-\d{2}$/);
-assert.equal(searchResults.scenario.horizon_months, 24);
+assert.equal(searchResults.scenario.horizon_months, 42);
 assert.equal(searchResults.scenario.capital_lkr, 300000);
 assert.equal(searchResults.scenario.accounts, 3);
 assert.ok(Array.isArray(searchResults.scenario.banks));
@@ -115,4 +122,40 @@ for (const row of searchResults.results) {
   }
 }
 
-console.log("Validated 324 strategy observations, 108 scenarios, 0–60m horizon, four 2-year cash-flow sweeps, and 15 Absolute R+ parameter observations.");
+assert.deepEqual(searchResults.app_defaults.settings, {
+  beam_width: 256, max_local_branches: 128, max_decisions: 10000, time_limit_ms: 30000
+});
+assert.deepEqual(searchResults.app_defaults.results.map(row => row.value), [12, 24, 36, 48, 60]);
+for (const row of searchResults.app_defaults.results) {
+  assert.ok(row.net_interest >= row.greedy_net_interest - 0.01, "Absolute R+ must not finish below Greedy.");
+}
+for (const sweep of Object.keys(searchSweeps)) {
+  const outcomes = new Set(searchResults.results.filter(row => row.sweep === sweep).map(row => row.net_interest));
+  if (outcomes.size === 1) console.warn("Note: " + sweep + " did not change net interest; consider another scenario.");
+}
+
+const planningStudies = {
+  goal: { series: ["Absolute R+", "GSS", "Greedy"], fields: ["days_to_goal", "days_above_limit", "duration_ms"], sweeps: {
+    goal_target_lkr: [325000, 350000, 400000, 450000, 500000, 600000],
+    goal_monthly_inflow_lkr: sequence(6, 10000),
+    goal_monthly_outflow_lkr: sequence(5, 2000)
+  } },
+  growth: { series: ["Best value", "Build up to better rates", "Reinvest payouts", "Roll at maturity"],
+    fields: ["annual_return_pct", "fastest_growth_pct", "projected_value", "duration_ms"], sweeps: {
+      growth_capital_lkr: [25000, 100000, 300000, 1000000, 3000000],
+      growth_monthly_inflow_lkr: sequence(6, 10000),
+      growth_monthly_outflow_lkr: sequence(5, 3000)
+    } }
+};
+for (const [name, study] of Object.entries(planningStudies)) {
+  const data = JSON.parse(readFileSync(new URL("../docs/strategies/benchmarks/" + name + "-results.json", import.meta.url), "utf8"));
+  const points = Object.values(study.sweeps).flat().length;
+  assert.equal(data.results.length, points * study.series.length, name + " benchmark has missing or extra results.");
+  for (const [category, expected] of Object.entries(study.sweeps)) for (const value of expected) {
+    const group = data.results.filter(row => row.category === category && row.value === value);
+    assert.deepEqual(group.map(row => row.strategy).sort(), study.series, category + "|" + value + " must include every series once.");
+    for (const row of group) for (const field of study.fields) assert.ok(Number.isFinite(row[field]), field + " must be finite.");
+  }
+}
+
+console.log("Validated 324 strategy observations, 108 scenarios, 0–60m horizon, four 2-year cash-flow sweeps, 15 Absolute R+ parameter observations, and the savings goal and ongoing growth studies.");

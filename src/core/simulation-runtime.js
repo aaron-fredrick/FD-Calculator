@@ -1,5 +1,5 @@
 import { Event, EventType } from "./events.js";
-import { Account } from "./models.js";
+import { Account, AIT_RATE } from "./models.js";
 import { Booking, SimResult } from "./results.js";
 import { formatISODate, parseISODate, daysBetween } from "./dates.js";
 import { SimulationState, validateStrategySignal, StrategySignalType, StrategyDecisionType } from "./strategy-contracts.js";
@@ -7,9 +7,14 @@ import { BalanceProvenance } from "./balance-provenance.js";
 
 const EPS = 0.001;
 const round2 = value => Math.round((value + Number.EPSILON) * 100) / 100;
+const CREDIT_EVENT_TYPES = new Set([EventType.INFLOW, EventType.CASH_FLOW, EventType.MATURITY]);
 const POLICY_ORDER = { strict: 0, defer: 1, best_effort: 2 };
+const sameBank = (a, b) => a.trim().toUpperCase() === b.trim().toUpperCase();
 const dateKey = date => Number(formatISODate(date).replaceAll("-", ""));
-const keyDate = key => String(key).replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+const keyDate = key => {
+  const text = String(key);
+  return text.slice(0, 4) + "-" + text.slice(4, 6) + "-" + text.slice(6);
+};
 
 /**
  * Shared authoritative executor for strategy decision sessions.
@@ -21,7 +26,7 @@ const keyDate = key => String(key).replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3"
 export class SimulationRuntime {
   constructor(context, {
     strategy_name = "Strategy", compound = false, actual_leap_year = true,
-    ait_enabled = false, ait_rate = 0.10, outflow_account_tiebreak = false,
+    ait_enabled = false, ait_rate = AIT_RATE, outflow_account_tiebreak = false,
     outflow_due_date_sort = "iso", round_balances = false, opening_trigger_always = false
   } = {}) {
     if (!context?.accounts?.length || !context?.options?.length) {
@@ -40,7 +45,7 @@ export class SimulationRuntime {
     this.openingTriggerAlways = Boolean(opening_trigger_always);
     this.accounts = new Map(context.accounts.map(account => [account.id, new Account({
       id: account.id, bank_id: account.bank_id, bank_key: account.bank_key,
-      label: account.label, balance: account.balance, supports_efd: account.supports_efd
+      label: account.label, balance: account.balance, supports_efd: account.supports_efd, efd_only: account.efd_only
     })]));
     this.state = null;
     this.provenance = new BalanceProvenance(this.accounts.keys());
@@ -130,10 +135,13 @@ export class SimulationRuntime {
   }
 
   nextEventDate() {
-    const keys = Object.keys(this.timeline).map(Number)
-      .filter(key => !this.processed.has(key) && keyDate(key) <= this.context.end_iso)
-      .sort((a, b) => a - b);
-    if (keys.length) return parseISODate(keyDate(keys[0]));
+    const endKey = dateKey(this.context.end);
+    let next = Infinity;
+    for (const text of Object.keys(this.timeline)) {
+      const key = Number(text);
+      if (key < next && key <= endKey && !this.processed.has(key)) next = key;
+    }
+    if (next !== Infinity) return parseISODate(keyDate(next));
     if (!this.processed.has(dateKey(this.context.start))) return new Date(this.context.start);
     return null;
   }
@@ -151,7 +159,7 @@ export class SimulationRuntime {
     const events = this.timeline[key] ?? [];
 
     for (const event of events) {
-      if (![EventType.INFLOW, EventType.CASH_FLOW, EventType.MATURITY].includes(event.event_type)) continue;
+      if (!CREDIT_EVENT_TYPES.has(event.event_type)) continue;
       const account = this.accounts.get(event.account_id) ?? this.accounts.get(this.context.inflow_account_id);
       if (!account) throw new RangeError("Event references an unknown account.");
       const nextBalance = (balances.get(account.id) ?? 0) + event.amount;
@@ -269,21 +277,25 @@ export class SimulationRuntime {
 
   planningView() {
     if (!this.currentDate) throw new Error("Process the initial event boundary before requesting a planning view.");
-    const futureDates = Object.keys(this.timeline).map(Number)
-      .filter(key => !this.processed.has(key) && keyDate(key) > formatISODate(this.currentDate))
-      .map(keyDate);
+    const currentKey = dateKey(this.currentDate);
+    const futureKeys = Object.keys(this.timeline).map(Number)
+      .filter(key => key > currentKey && !this.processed.has(key));
+    const futureDates = futureKeys.map(keyDate);
+    const futureCredits = futureKeys.flatMap((key, index) => this.timeline[key]
+      .filter(event => CREDIT_EVENT_TYPES.has(event.event_type))
+      .map(event => ({ date: futureDates[index], account_id: event.account_id, amount: event.amount })));
     return this.state.planningView({
       date: formatISODate(this.currentDate), end_date: this.context.end_iso,
       pending_outflows: this.pending.map(item => ({ ...item, due_date: formatISODate(item.due_date) })),
-      scheduled_dates: futureDates
+      scheduled_dates: futureDates,
+      scheduled_credits: futureCredits
     });
   }
 
   executeSignal(signal) {
     if (!this.currentDate) throw new Error("Process an event boundary before executing a strategy signal.");
-    const view = this.planningView();
     validateStrategySignal(signal, {
-      revision: view.revision,
+      revision: this.state.revision,
       current_date: formatISODate(this.currentDate),
       end_date: this.context.end_iso
     });
@@ -357,7 +369,8 @@ export class SimulationRuntime {
       const principal = Math.abs(available - requestedPrincipal) <= EPS
         ? available : requestedPrincipal;
       const fitsHorizon = option.fitsBefore(this.currentDate, this.context.end);
-      const accountEligible = target.canUseOption(option);
+      const accountEligible = target.canUseOption(option) &&
+        (!option.bank_identity || sameBank(option.bank_identity, target.bank_identity));
       if (!Number.isFinite(principal) || principal <= 0 ||
           principal > available + 1e-9 ||
           principal + EPS < option.min_amount ||
@@ -365,7 +378,7 @@ export class SimulationRuntime {
         throw new RangeError("Booking is not eligible: " + JSON.stringify({
           date: formatISODate(this.currentDate), account_id: target.id, principal,
           available, minimum: option.min_amount, efd: option.is_efd,
-          supports_efd: target.supports_efd, accountEligible, fitsHorizon,
+          supports_efd: target.supports_efd, efd_only: target.efd_only, accountEligible, fitsHorizon,
           maturity: formatISODate(option.maturityDate(this.currentDate)),
           end: this.context.end_iso
         }));
@@ -390,9 +403,15 @@ export class SimulationRuntime {
         balance_after: balances.get(target.id), total_balance_after: this.#totalBalance(balances),
         decision_context: decisionContextOverride ?? item.decision_context ?? { action: actionName.toLowerCase(), balances_before: balancesBeforeBooking }
       }));
-      netFlows.forEach((flow, index) => {
+      // Contractual payout generation and the simulation event window are
+      // separate concerns. Keep the complete contractual flows on the booking
+      // for financial disclosure, but never schedule an event outside this run.
+      const inWindowFlows = netFlows.filter(flow =>
+        flow.date >= this.context.start && flow.date <= this.context.end
+      );
+      inWindowFlows.forEach((flow, index) => {
         const maturity = flow.date.getTime() === booking.end.getTime() &&
-          (option.payout_type === "cumulative" || index === netFlows.length - 1);
+          (option.payout_type === "cumulative" || index === inWindowFlows.length - 1);
         this.schedule(new Event({
           event_type: maturity ? EventType.MATURITY : EventType.CASH_FLOW,
           on_date: flow.date, amount: flow.amount,
@@ -507,7 +526,7 @@ export class SimulationRuntime {
     for (const [id, account] of this.accounts) {
       accounts[id] = new Account({
         id, bank_id: account.bank_id, bank_key: account.bank_key, label: account.label,
-        balance: balances.get(id) ?? 0, supports_efd: account.supports_efd
+        balance: balances.get(id) ?? 0, supports_efd: account.supports_efd, efd_only: account.efd_only
       });
     }
     const outstanding = this.pending.map(item => ({

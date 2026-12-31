@@ -4,10 +4,13 @@ import { Account, FDOption, TransferFeeConfig } from "../src/core/models.js";
 import { addPeriod, formatISODate } from "../src/core/dates.js";
 import { SimulationEngine } from "../src/core/simulation.js";
 import { GreedyStrategy } from "../src/strategies/greedy.js";
-import { AbsolutePlusStrategy } from "../src/strategies/absolute-plus.js";
+import { runRangeSimulation } from "../src/strategies/plan-simulation.js";
 import { GSSStrategy } from "../src/strategies/gss.js";
 
 const START = "2026-11-05";
+const OUTFLOW_CAPITAL = 1500000;
+const OUTFLOW_MAX = 60000;
+const OUTFLOW_STEP = 3000;
 const BANK_IDS = [
   "LK_DFCC_BANK",
   "LK_COMMERCIAL_BANK_OF_CEYLON",
@@ -18,6 +21,7 @@ const read = path => readFileSync(new URL(path, root), "utf8");
 const banks = new Map(parseCSV(read("data/banks/banks.csv")).map(row => [row.id, row]));
 const index = new Map(parseCSV(read("data/fd_options/fd_options.csv")).map(row => [row.bank_id, row]));
 const optionsByBank = new Map();
+const sourceDates = new Map();
 for (const bankId of BANK_IDS) {
   const entry = index.get(bankId);
   if (!entry) throw new Error("Missing FD option index for " + bankId);
@@ -37,6 +41,7 @@ for (const bankId of BANK_IDS) {
   }));
   if (!options.length) throw new Error("No FD products for " + bankId);
   optionsByBank.set(bankId, options);
+  sourceDates.set(bankId, rows.map(row => row.source_effective_date || "").sort().at(-1) || null);
 }
 const options = [...optionsByBank.values()].flat();
 const bankFees = Object.fromEntries(BANK_IDS.map(id => {
@@ -100,9 +105,12 @@ function makeOutflows(accountId, end, amount, durationMonths) {
 }
 
 const strategies = [
-  ["Greedy", () => new GreedyStrategy({ ait_enabled: true })],
-  ["Absolute R+", () => new AbsolutePlusStrategy({ ait_enabled: true, beam_width: 96, max_local_branches: 48, max_decisions: 5000 })],
-  ["GSS", () => new GSSStrategy({ ait_enabled: true, small_period_days: 30 })]
+  ["Greedy", input => engine.run(new GreedyStrategy({ ait_enabled: true }), input)],
+  ["Absolute R+", input => runRangeSimulation(input, {
+    compound: false, actual_leap_year: true, ait_enabled: true, ait_rate: 0.1,
+    gaml_settings: { beam_width: 96, max_local_branches: 48, max_decisions: 5000 }
+  })],
+  ["GSS", input => engine.run(new GSSStrategy({ ait_enabled: true, small_period_days: 30 }), input)]
 ];
 const results = [];
 function runCase(category, value, {
@@ -123,11 +131,11 @@ function runCase(category, value, {
     outflow_schedule: makeOutflows(accounts[0].id, end, outflowAmount, outflowDurationMonths),
     fee_config: feeConfig
   };
-  for (const [name, makeStrategy] of strategies) {
+  for (const [name, runStrategy] of strategies) {
     const started = Date.now();
     let result;
     try {
-      result = engine.run(makeStrategy(), input);
+      result = runStrategy(input);
     } catch (error) {
       if (outflowAmount <= 0 || !String(error?.message ?? error).includes("strict outflows")) throw error;
       const duration = Date.now() - started;
@@ -214,15 +222,16 @@ for (const efd of [false, true]) {
   runCase("efd_eligibility", efd ? "eligible" : "standard_only", { efd });
 }
 
-// Strict outflows mirror the two inflow sweeps over the same 2-year horizon.
-for (let amount = 0; amount <= 200000; amount += 10000) {
+// Strict outflows use a larger portfolio so the sweeps cross from affordable to
+// unaffordable. With LKR 300,000 nearly every point failed for every strategy.
+for (let amount = 0; amount <= OUTFLOW_MAX; amount += OUTFLOW_STEP) {
   runCase("outflow_monthly_amount_lkr", amount, {
-    months: 24, outflowAmount: amount
+    months: 24, capital: OUTFLOW_CAPITAL, outflowAmount: amount
   });
 }
 for (let duration = 1; duration <= 12; duration += 1) {
   runCase("outflow_duration_months", duration, {
-    months: 24, outflowAmount: 100000, outflowDurationMonths: duration
+    months: 24, capital: OUTFLOW_CAPITAL, outflowAmount: 100000, outflowDurationMonths: duration
   });
 }
 
@@ -259,7 +268,8 @@ const output = {
     name: banks.get(id).name,
     rate_file: index.get(id).options_file,
     research_status: index.get(id).research_status,
-    options: optionsByBank.get(id).length
+    options: optionsByBank.get(id).length,
+    source_effective_date: sourceDates.get(id)
   })),
   ait_enabled: true,
   compound: false,
@@ -271,7 +281,8 @@ const output = {
       duration_months: { min: 1, max: 12, step: 1, amount_lkr: 100000, horizon_months: 24, payment_frequency: "monthly", first_payment_month: 1 }
     },
     strict_outflow_sweeps: {
-      monthly_amount_lkr: { min: 0, max: 200000, step: 10000, duration_months: 24, horizon_months: 24 },
+      starting_capital_lkr: OUTFLOW_CAPITAL,
+      monthly_amount_lkr: { min: 0, max: OUTFLOW_MAX, step: OUTFLOW_STEP, duration_months: 24, horizon_months: 24 },
       duration_months: { min: 1, max: 12, step: 1, amount_lkr: 100000, horizon_months: 24, payment_frequency: "monthly", first_payment_month: 1 }
     },
     interaction_matrices: ["capital_horizon"],

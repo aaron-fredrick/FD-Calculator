@@ -103,20 +103,43 @@ test("published JSON schema declares GSS and all strategy settings", () => {
   assert.deepEqual(schema.properties.fd_eligibility.properties.include_minor.type,"boolean");
   assert.equal(schema.$defs.gssSettings.properties.small_period_days.minimum, 1);
   assert.equal(schema.$defs.gssSettings.properties.small_period_days.default, 30);
-  assert.deepEqual(schema.$defs.simulation.properties.mode.enum, ["scoped"]);
-  assert.equal(schema.$defs.goal, undefined);
+  assert.deepEqual(schema.$defs.simulation.properties.mode.enum, ["scoped", "goal", "continuous"]);
+  assert.deepEqual(schema.$defs.goal.required, ["target"]);
+  assert.deepEqual(schema.$defs.continuous.properties.pattern.enum, ["auto", "best_value", "maturity_roll", "payout_reinvest", "build_up"]);
 });
 
-test("accepts scoped mode and keeps goal mode unavailable in public configurations", () => {
-  const scoped = valid(); scoped.simulation = { mode: "scoped" };
-  assert.doesNotThrow(() => validateConfigurationShape(scoped));
-  const goal = valid(); goal.simulation = { mode: "goal", goal: { metric: "consolidation_net_interest", target: 50000 } };
-  assert.throws(() => validateConfigurationShape(goal), /goal mode is under development/);
+test("accepts scoped, goal and continuous modes with only the settings each one uses", () => {
+  const configured = (simulation, end = false) => {
+    const config = valid(); config.simulation = simulation;
+    if (!end) delete config.investment.end_date;
+    return () => validateConfigurationShape(config);
+  };
+  assert.doesNotThrow(configured({ mode: "scoped" }, true));
+  assert.doesNotThrow(configured({ mode: "goal", goal: { target: 50000 } }));
+  assert.doesNotThrow(configured({ mode: "goal", goal: { metric: "account_balance", target: 50000 } }));
+  assert.doesNotThrow(configured({ mode: "continuous" }));
+  assert.doesNotThrow(configured({ mode: "continuous", continuous: { pattern: "build_up", projection: "30y" } }));
+
+  assert.throws(configured({ mode: "scoped" }), /end_date: required/);
+  assert.throws(configured({ mode: "goal", goal: { target: 50000 } }, true), /end_date: only used in scoped/);
+  assert.throws(configured({ mode: "goal" }), /simulation.goal: required/);
+  for (const target of [0, -1, "5", undefined]) assert.throws(configured({ mode: "goal", goal: { target } }), /greater than zero/);
+  assert.throws(configured({ mode: "goal", goal: { metric: "consolidation_net_interest", target: 1 } }), /must be account_balance/);
+  assert.throws(configured({ mode: "continuous", goal: { target: 1 } }), /only available in goal mode/);
+  assert.throws(configured({ mode: "continuous", continuous: { pattern: "other" } }), /pattern/);
+  for (const projection of ["0y", "31y", "6m", 10]) assert.throws(configured({ mode: "continuous", continuous: { projection } }), /1y to 30y/);
 });
 
-test("rejects unsupported time-based mode and goal-mode configuration", () => {
+test("rejects unsupported time-based mode", () => {
   const time = valid(); time.simulation = { mode: "time_based", duration: "6m" };
   assert.throws(() => validateConfigurationShape(time), /simulation.duration: unknown property/);
-  const goal = valid(); goal.simulation = { mode: "goal", goal: { metric: "consolidation_net_interest", target: 1 } };
-  assert.throws(() => validateConfigurationShape(goal), /goal mode is under development/);
+});
+
+test("eFD-only account setting is strict and cannot contradict eFD support", () => {
+  const withAccount = extra => { const config = valid(); config.accounts.main = { bank_id: "BANK_A", balance: 1000, ...extra }; return config; };
+  assert.equal(validateConfigurationShape(withAccount({ efd_only: true })).accounts.main.efd_only, true);
+  assert.throws(() => validateConfigurationShape(withAccount({ efd_only: "yes" })), /accounts.main.efd_only: must be boolean/);
+  assert.throws(() => validateConfigurationShape(withAccount({ efd_only: true, supports_efd: false })), /requires supports_efd/);
+  const schema = JSON.parse(readFileSync(new URL("../../schema/config.schema.json", import.meta.url), "utf8"));
+  assert.equal(schema.$defs.account.properties.efd_only.type, "boolean");
 });

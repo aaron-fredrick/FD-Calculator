@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { FDOption, Account, TransferFeeConfig } from "../../src/core/models.js";
 import { SimulationEngine } from "../../src/core/simulation.js";
 import { GreedyStrategy } from "../../src/strategies/greedy.js";
-import { AbsolutePlusStrategy } from "../../src/strategies/absolute-plus.js";
+import { runRangeSimulation } from "../../src/strategies/plan-simulation.js";
 import { GSSStrategy } from "../../src/strategies/gss.js";
 import { runSimulationTask } from "../../src/web/simulation-task.js";
 import { isSimulationRequest } from "../../src/web/simulation-worker-protocol.js";
@@ -125,6 +125,16 @@ test("result rehydration restores FDOption methods for report generation", () =>
   assert.equal(result.net_interest_after_ait, 90);
   assert.equal(result.final_value_after_ait, 50090);
   assert.equal(typeof result.sorted_dates, "function");
+});
+
+test("worker watchdog terminates a computation that exceeds its search deadline", async () => {
+  const runner = new SimulationWorkerRunner({ workerFactory: factory(), watchdogGraceMs: 5 });
+  const run = runner.run({ gaml_settings: { time_limit_ms: 1 } }, "watchdog");
+  const worker = FakeWorker.instances[0];
+  worker.emit("started", { startedAt: 0 });
+  await assert.rejects(run.promise, { name: "TimeoutError" });
+  assert.equal(worker.terminated, true);
+  assert.equal(runner.active, null);
 });
 
 test("runner resolves successful work and terminates the worker", async () => {
@@ -261,14 +271,14 @@ test("explicit cancellation rejects once and releases the worker", async () => {
 
 for (const [strategy, makeStrategy] of [
   ["greedy", config => new GreedyStrategy({ compound: config.compound, actual_leap_year: config.actual_leap_year, ait_enabled: config.ait_enabled, ait_rate: config.ait_rate, ...config.greedy_settings })],
-  ["gaml", config => new AbsolutePlusStrategy({ compound: config.compound, actual_leap_year: config.actual_leap_year, ait_enabled: config.ait_enabled, ait_rate: config.ait_rate, ...config.gaml_settings })],
+  ["gaml", null],
   ["gss", config => new GSSStrategy({ compound: config.compound, actual_leap_year: config.actual_leap_year, ait_enabled: config.ait_enabled, ait_rate: config.ait_rate, ...config.gss_settings })]
 ]) {
   test(strategy + " worker task preserves shared-engine result parity", () => {
     const source = config({ strategy });
     const payload = createWorkerPayload(source);
     const workerResult = rehydrateSimulationResult(structuredClone(runSimulationTask(payload)), FDOption);
-    const directResult = new SimulationEngine().run(makeStrategy(source), {
+    const input = {
       options: source.options,
       start: source.start,
       end: source.end,
@@ -279,8 +289,9 @@ for (const [strategy, makeStrategy] of [
       fee_config: source.fee_config,
       consolidation_account_id: source.consolidation_account_id,
       outflow_schedule: source.outflow_schedule
-    });
-    const plain = value => JSON.parse(JSON.stringify(value));
+    };
+    const directResult = makeStrategy ? new SimulationEngine().run(makeStrategy(source), input) : runRangeSimulation(input, source);
+    const plain = value => JSON.parse(JSON.stringify(value, (key, item) => key === "search_ms" ? undefined : item));
     assert.deepEqual(plain(workerResult), plain(directResult));
     for (const metric of ["total_interest", "ait_withheld", "net_interest_after_ait", "total_principal", "total_transfer_fees", "final_value_after_ait"]) {
       assert.equal(workerResult[metric], directResult[metric], strategy + " " + metric + " parity");
@@ -295,7 +306,9 @@ test("worker task carries catalogue eligibility into report bookings without cha
       label: "Senior 30d", period_str: "30d", annual_rate: 8,
       min_amount: 25000, bank_id: "BANK_A", bank_key: "a",
       customer_segment: "senior", min_age: 60, max_age: 100,
-      min_age_inclusive: false, max_age_inclusive: true, guardian_required: true
+      min_age_inclusive: false, max_age_inclusive: true, guardian_required: true,
+      source_url: "https://bank.example/rates", source_effective_date: "2026-10-01",
+      source_type: "direct", source_notes: "Official published rate table; verify before booking."
     })]
   });
   const result = rehydrateSimulationResult(structuredClone(runSimulationTask(createWorkerPayload(source))), FDOption);
@@ -304,5 +317,9 @@ test("worker task carries catalogue eligibility into report bookings without cha
   assert.equal(result.bookings[0].option.min_age, 60);
   assert.equal(result.bookings[0].option.min_age_inclusive, false);
   assert.equal(result.bookings[0].option.guardian_required, true);
+  assert.equal(result.bookings[0].option.source_url, "https://bank.example/rates");
+  assert.equal(result.bookings[0].option.source_effective_date, "2026-10-01");
+  assert.equal(result.bookings[0].option.source_type, "direct");
+  assert.match(result.bookings[0].option.source_notes, /verify before booking/);
   assert.equal(result.bookings[0].total_interest, result.bookings[0].cash_flows.reduce((sum, flow) => sum + flow.amount, 0) - result.bookings[0].principal);
 });

@@ -4,6 +4,8 @@
  * No Node.js or browser APIs are used here. Dates in search states are ISO
  * YYYY-MM-DD strings so states remain serialisable and deterministic.
  */
+import { parsePeriod } from "../core/dates.js";
+
 export const SEARCH_EPSILON = 0.001;
 
 export function roundSearchMoney(value) {
@@ -63,8 +65,16 @@ export function mergePendingFlows(existing, additions) {
     ]);
 }
 
+function tenorKey(option) {
+  if (!option.period_str) return String(option.days);
+  const { amount, unit } = parsePeriod(option.period_str);
+  return unit === "d" ? amount + "d" : (unit === "y" ? amount * 12 : amount) + "m";
+}
+
 /**
- * Prune only products with identical payout mechanics. Different payout
+ * Prune only products with the same tenor and identical payout mechanics. A
+ * shorter FD never dominates a longer one: near the end of the horizon there
+ * may be no product that can keep the matured cash earning. Different payout
  * timing is material because intermediate cash flows can satisfy outflows.
  * Standard and eFD products remain separate so equivalent eFD preference is
  * handled as a tie-break rather than by deleting either product.
@@ -75,6 +85,7 @@ export function pruneDominatedOptions(options) {
     const key = JSON.stringify([
       option.bank_identity || option.bank_id || option.bank_key || "",
       Boolean(option.is_efd),
+      tenorKey(option),
     ]);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(option);
@@ -89,11 +100,9 @@ export function pruneDominatedOptions(options) {
           (other.payout_period_str || "") === (candidate.payout_period_str || "");
         if (!sameCashFlowShape) return false;
         const noWorse =
-          Number(other.days) <= Number(candidate.days) &&
           Number(other.annual_rate) >= Number(candidate.annual_rate) &&
           Number(other.min_amount) <= Number(candidate.min_amount);
         const strictlyBetter =
-          Number(other.days) < Number(candidate.days) ||
           Number(other.annual_rate) > Number(candidate.annual_rate) ||
           Number(other.min_amount) < Number(candidate.min_amount);
         return noWorse && strictlyBetter;

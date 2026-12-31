@@ -11,19 +11,21 @@ The supported strategies optimise the selected start and end dates. Their curren
 - [Greedy](/strategies/GREEDY) — local SPLIT/CONSOLIDATE/CARRY decisions and option-selection rules.
 - [GSS](/strategies/GSS) — recursive scoped planning, liquidity-aware waiting and candidate ordering.
 - [Absolute R](/strategies/ABSOLUTE) — exhaustive scoped branch-and-bound search and optimality proof conditions.
-- [Absolute R+](/strategies/ABSOLUTE-PLUS) — bounded scoped search, controls and search diagnostics.
+- [Absolute R+](/strategies/ABSOLUTE-PLUS) — compares every method with a proven limit, then searches further if needed.
 
 ### Benchmark
 
 - [Scoped Range benchmark](/strategies/benchmarks#scoped-range) — measured net-interest response to horizon, capital, account/bank diversity, inflows and eFD eligibility.
 
-## Goal
+## Savings goal
 
-**Status: Under development — no benchmark data available yet.**
+- [Savings goal](/strategies/goal-achievement) — finds the earliest date one account can hold a target amount.
 
-Goal mode is disabled and is not currently user-selectable. The intended first Goal optimiser is Absolute R; the other three strategies remain Scoped Range only.
+## Ongoing growth
 
-- [Goal-mode rework plan](/strategies/goal-mode-rework-plan) — architecture, implementation phases and release gates.
+- [Ongoing growth](/strategies/continuous-growth) — finds the most profitable deposit pattern to repeat, with no end date.
+
+No benchmark data is published for these two modes yet.
 
 ## Architecture
 
